@@ -1,44 +1,39 @@
 # Map Lab. DA
 
-**Commercial Australian Parcel Mapping, Civil Terrain, Hydrology & Deal Intelligence Platform** — built natively on **GDA2020 / MGA2020 (Zones 49–56 / EPSG:7849–7856)** and **Australian Height Datum (AHD)** with universal parity across **all 8 Australian states and territories (`NSW, VIC, QLD, WA, SA, TAS, ACT, NT`)**.
+**3D Site Topography, Hydrology & Earthworks Studio** — browser-first Australian physical site engineering on **GDA2020 / MGA2020 (Zones 49–56 / EPSG:7849–7856)**, integrated with the Development Awareness Lab Computer desktop via `@devaware/os-bridge` (protocol `1.0`).
 
-**Live Web App (Vercel Production — Mobile & Desktop):** [https://cutsheet-au-rlfu.vercel.app/](https://cutsheet-au-rlfu.vercel.app/)
+## Key Capabilities
 
-[![Import & Deploy on Vercel](https://vercel.com/button)](https://vercel.com/new/import?s=https://github.com/buildinvestmelb-maker/cutsheet-au)
+- **Australia-Wide Cadastral & Elevation Streaming**
+  - 1-click parcel snap, multi-parcel amalgamation, and Australia-wide search/capital quick-jumps across all 8 states and territories (`NSW`, `VIC`, `QLD`, `WA`, `SA`, `TAS`, `ACT`, `NT`).
+  - Streams `0.5 m` QLD Spatial LiDAR (AHD), `5 m` NSW Spatial Services LiDAR (AHD), `15 m` Google GEM-15 (EGM96 pre-feasibility screening), and local browser-parsed `.TIF`, `.ASC`, `.LAS`, `.CSV`/`.XYZ`, 3D `.DXF`, and `.cutsheet.json` grading patches.
+- **Terrain, Solar, Hydrology & Earthworks Engines**
+  - Horn 3×3 slope bands, 8-sector Southern-Hemisphere solar aspect, 21 Jun winter solstice sun hours, Marching Squares contours, cross-section cumulative gain/loss, and point-to-point Sightline LOS visibility.
+  - D8 catchment flow accumulation, depression ponding basins, off-site upslope inflows, and ARR shallow-water storm simulation with live flood mitigation proof.
+  - Bulk grading (`Best-Fit`, `Max-Grade`, `Flat Pad`, `Auto-Terrace`), interactive multi-pad Pareto optimizer, per-edge retaining wall analysis (`>1.0 m` / `>2.0 m`), geotech rock strata splits, multi-RL cut/fill sensitivity sweep, two-survey progress reconciliation, and Field GPS stakeout HUD.
+- **Interactive 3D Site Studio (`Terrain3DModal`)**
+  - GPU-accelerated 3D terrain mesh with satellite drape, cut/fill morphing, cross-section slicer, rock strata cutaway, shallow-water storm simulator, civil sculpting brushes (`+Bund 34°`, `-Basin`, `Bench Pit 1.5m`, `Flatten`, `Smooth`), and `.GLB`/`.STL`/`.PNG`/`.WebM` capture.
+- **CAD & GIS Exports**
+  - Projected MGA2020 Float32 GeoTIFF (`.tif`), ESRI ASCII Grid (`.asc`), Metric `.xyz`/`.csv`, sparse Int16 `.cutsheet.json` grading patches, 3D `.dxf`, 12d / Civil 3D `.xml` (LandXML), and 2-page Engineering Dossier `.pdf`.
+- **Lab Computer Bridge & Fail-Closed AI**
+  - Strict `@devaware/os-bridge` origin allowlist (`https://www.developmentawareness.com`, `https://developmentawareness.com`), `event.source === window.parent`, 64 KiB payload cap, 30 msg/s rate limit, exact `frame-ancestors` CSP, and fallback-coordinate `PROJECT_PATCH` guard (`Set the site location first`).
+  - `/api/site-awareness` reads `GEMINI_API_KEY`, `OPENAI_API_KEY`, and `ANTHROPIC_API_KEY` from server environment variables only and fails closed (`HTTP 503`) when none is configured. Local deterministic telemetry and calculations remain available offline.
 
-## Key Commercial Capabilities
+## Environment Variables
 
-- **Universal 8-State Cadastral Parcel Mapping & 1-Tap Legal Parcel Snap (`api/cadastre.ts`)**
-  - Dedicated Vercel Fluid Compute GIS proxy serving official government cadastral parcel polygons & live boundary overlays across `NSW` (Spatial Services), `VIC` (Vicmap / DataVic), `QLD` (Queensland Spatial), `WA` (Landgate SLIP), `SA` (Location SA / PlanSA), `TAS` (theLIST), `ACT` (ACTmapi), and `NT` (NR Maps / NT Cadastre) with zero CORS failures and graceful outage handling.
-  - Works identically in every state and territory — zero single-state lock-in.
-- **Connected Cross-App Development Intelligence (`src/engines/deal/mapLabIntelligenceEngine.ts`)**
-  - **Paddock-to-Offer Deal Scorecard:** Fuses live civil earthworks (`CutSheet`), environmental constraints (`EnviroSim` AS 3959 BAL + 1% AEP Flood + Riparian), yield & lot sizing (`FormGen`), and iterative 2026–27 8-state statutory stamp duty & Residual Land Value (`Feaso OS`) into a live Max Land Offer Price (`RLV`, `$/m²`, `$/ha`, `$/lot`, Margin %, Est. IRR %).
-  - **Earthworks-to-RLV Optimizer:** Sweeps all 4 civil grading strategies (`Best-Fit Plane`, `Auto-Terrace`, `Max Grade %`, `Flat Pad`) across FFL datums to surface the grading configuration that maximises RLV (`+$` uplift).
-  - **Unified True Net Developable Area (NDA) & Automated ARR 2019 OSD Basin Sizer:** Combines Horn 3×3 steep slope (`>15%`), Barnes Priority-Flood natural detention storage credit, D8 overland flow channels, BAL-FZ/Flood/Riparian exclusions, and 1% AEP On-Site Detention sizing & costing.
-- **Mobile-First Field Engineering (`390×844` & Desktop `1440×900`)**
-  - `44×44px` thumb-friendly CAD tool rail, 1-tap GPS `"Locate My Site"`, compact 8-state selector, and interactive `Map | Split | Panel` bottom-sheet mode switcher with zero horizontal overflow.
-- **Private Cloud Accounts & Strict Data Wall (`src/data/cloudDealStore.ts` + `supabase/migrations/002_map_lab_da_deals.sql`)**
-  - Email/password accounts with strict per-user private saved sites, idempotent save protection, and browser Back/Forward/Refresh state recovery.
-  - Supports multi-device cloud persistence via Supabase Auth + Postgres Row-Level Security (`auth.uid() = user_id`), with automatic salted per-account IndexedDB vault fallback when Supabase env vars are omitted.
-- **6 Bankable & CAD Engineering Exports**
-  - **PDF Civil & Acquisition Memo** (`jsPDF` + `jspdf-autotable`), **LandXML 1.2 TIN**, **AutoCAD DXF Contours**, **Civil BOQ CSV**, **GeoJSON**, and **MGA2020 XYZ CSV**.
-
-## Optional Multi-Device Cloud Sync (Supabase + Vercel)
-
-To enable multi-device cloud sync across browsers and mobile devices, run [`supabase/migrations/002_map_lab_da_deals.sql`](./supabase/migrations/002_map_lab_da_deals.sql) in your Supabase project and configure these Environment Variables in your Vercel project settings:
-
-```env
-VITE_SUPABASE_URL=https://<your-project>.supabase.co
-VITE_SUPABASE_ANON_KEY=<your-anon-public-key>
-```
+See [`.env.example`](./.env.example). Never commit real API keys or `.env` files.
 
 ## Development & Verification
 
 ```bash
 npm install
-npm run dev        # Start local Vite 8 dev server
-npm run typecheck  # Strict TypeScript checking (app + Vercel api/)
+npm run dev        # Start local Vite dev server
 npm run lint       # Oxlint static analysis
-npm run test       # Vitest unit tests (8-state parity, RLV, OSD, privacy wall, exports)
+npx tsc -b         # TypeScript project build check (app + api)
 npm run build      # Production bundle (dist/)
+npm test           # Vitest bridge/API tests + studio & cesium extraction engine suites
 ```
+
+## Third-Party Notices
+
+See [`THIRD_PARTY_NOTICES.md`](./THIRD_PARTY_NOTICES.md) for licence attributions, including the MIT licence for `dengxiaoning/cesium_dev_kit` and Google GEM-15 (CC-BY 4.0) elevation data attribution.

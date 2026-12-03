@@ -1,15 +1,10 @@
-import { StrictMode } from 'react';
-import { createRoot } from 'react-dom/client';
-import { CutSheetApp } from './apps/cutsheet/CutSheetApp';
-import './index.css';
+import { StrictMode } from 'react'
+import { createRoot } from 'react-dom/client'
+import './index.css'
+import App from './App.tsx'
 
-const rootEl = document.getElementById('root');
-if (!rootEl) {
-  throw new Error('CutSheet AU mount target #root not found.');
-}
-
-createRoot(rootEl).render(
+createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <CutSheetApp />
+    <App />
   </StrictMode>,
-);
+)

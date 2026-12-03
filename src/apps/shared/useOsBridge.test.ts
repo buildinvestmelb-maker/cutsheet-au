@@ -5,7 +5,7 @@ import {
   __resetOriginGuardForTests,
   __setBridgeEnvOverrideForTests,
 } from '../../bridge/originGuard';
-import { DEFAULT_PROJECT } from '../../data/starterDeals';
+import { DEFAULT_PROJECT } from '../../bridge/defaultProject';
 import {
   BRIDGE_PROTOCOL_VERSION,
   isHostToChildMessage,

@@ -1,42 +1,26 @@
 <!doctype html>
-<html lang="en-AU" class="dark">
+<html lang="en" class="dark">
   <head>
     <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="theme-color" content="#11161f" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Map Lab. DA — Commercial Australian Parcel, Terrain &amp; Deal Intelligence</title>
+    <title>Map Lab. DA — 3D Site Topography, Hydrology &amp; Earthworks Studio</title>
     <meta
       name="description"
-      content="Map Lab. DA: Commercial 8-state Australian cadastral parcel mapping, GDA2020/MGA2020 civil terrain, D8 overland flow hydrology, automated ARR 2019 OSD sizing, AS 3959 BAL/Flood screening, 4 grading solvers, iterative 8-state stamp duty & Residual Land Value (RLV) optimization."
+      content="Browser-first Australian site topography, slope & solar aspect analysis, D8 catchment hydrology, shallow-water storm simulation, multi-pad earthworks, and GPU 3D terrain modeling studio."
     />
-    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
       rel="stylesheet"
     />
-    <style>
-      html,
-      body,
-      #root {
-        height: 100%;
-        min-height: 100%;
-        margin: 0;
-        overflow-x: hidden;
-        background-color: #0a0f16;
-        color: #e6edf3;
-      }
-      @media (max-width: 679px) {
-        html,
-        body,
-        #root {
-          height: auto !important;
-          overflow-y: auto !important;
-        }
-      }
-    </style>
   </head>
-  <body class="bg-[#0a0f16] text-[#e6edf3] antialiased selection:bg-[#3daee9]/30 selection:text-white overflow-x-hidden">
+  <body class="bg-[#0d1117] text-[#e2e8f0] antialiased overflow-hidden select-none">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

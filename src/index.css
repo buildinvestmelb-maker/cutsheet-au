@@ -1,20 +1,25 @@
 @import "tailwindcss";
+@import "maplibre-gl/dist/maplibre-gl.css";
 
 :root {
-  --plasma-bg: #0e1217;
-  --plasma-surface: rgba(21, 26, 33, 0.88);
-  --plasma-surface-solid: #161b22;
-  --plasma-elevated: rgba(29, 36, 46, 0.92);
-  --plasma-panel: rgba(16, 20, 26, 0.84);
-  --plasma-border: rgba(214, 226, 240, 0.12);
-  --plasma-border-active: rgba(61, 174, 233, 0.48);
-  --plasma-accent: #3daee9;
-  --plasma-accent-soft: rgba(61, 174, 233, 0.16);
-  --plasma-text: #e6edf3;
-  --plasma-muted: #93a1b2;
-  --plasma-subtle: #667587;
-  --font-sans: 'Inter', 'Noto Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --bg-canvas: #0c1016;
+  --surface-panel: rgba(19, 25, 34, 0.94);
+  --surface-panel-solid: #131922;
+  --surface-raised: #1a222e;
+  --surface-well: #0f141c;
+  --border-subtle: #25303f;
+  --border-strong: #364559;
+  --text-primary: #e6edf3;
+  --text-secondary: #98a6b8;
+  --text-muted: #68788c;
+  --accent: #38bdf8;
+  --accent-dim: rgba(56, 189, 248, 0.14);
+  --cut-red: #ef4444;
+  --fill-blue: #3b82f6;
+  --flow-cyan: #22d3ee;
+  --basin-amber: #f59e0b;
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 * {
@@ -24,132 +29,127 @@
 html,
 body,
 #root {
-  width: 100%;
-  height: 100%;
   margin: 0;
   padding: 0;
+  width: 100%;
+  height: 100%;
   overflow: hidden;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
   font-family: var(--font-sans);
-  background-color: var(--plasma-bg);
-  color: var(--plasma-text);
+  font-size: 13px;
+  line-height: 1.4;
 }
 
-.font-mono-tech {
+.font-mono-num {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
+/* Crisp Plasma/CAD panel surface */
+.gis-panel {
+  background: var(--surface-panel);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--border-subtle);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.03);
 }
 
-.plasma-glass {
-  background: var(--plasma-surface);
-  backdrop-filter: blur(18px) saturate(135%);
-  -webkit-backdrop-filter: blur(18px) saturate(135%);
-  border: 1px solid var(--plasma-border);
+.gis-well {
+  background: var(--surface-well);
+  border: 1px solid var(--border-subtle);
 }
 
-.plasma-panel {
-  background: var(--plasma-panel);
-  backdrop-filter: blur(22px) saturate(145%);
-  -webkit-backdrop-filter: blur(22px) saturate(145%);
-  border-top: 1px solid var(--plasma-border);
+/* Precision engineering range slider */
+input[type="range"].gis-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 2px;
+  background: #25303f;
+  outline: none;
+  cursor: pointer;
 }
 
-.plasma-window-shadow {
-  box-shadow:
-    0 24px 54px -14px rgba(0, 0, 0, 0.72),
-    0 4px 16px -4px rgba(0, 0, 0, 0.48),
-    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+input[type="range"].gis-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+  background: #38bdf8;
+  border: 1px solid #0c1016;
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.35);
+  transition: transform 0.1s ease, background-color 0.1s ease;
 }
 
-.plasma-window-shadow-inactive {
-  box-shadow:
-    0 16px 36px -14px rgba(0, 0, 0, 0.54),
-    0 2px 10px -2px rgba(0, 0, 0, 0.36);
+input[type="range"].gis-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.12);
+  background: #7dd3fc;
 }
 
-/* Subtle Breeze-styled scrollbars */
-::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+input[type="range"].gis-slider::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+  background: #38bdf8;
+  border: 1px solid #0c1016;
 }
 
-::-webkit-scrollbar-track {
+/* Slim workstation scrollbars */
+.gis-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.gis-scroll::-webkit-scrollbar-track {
   background: transparent;
 }
 
-::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.24);
-  border-radius: 9999px;
+.gis-scroll::-webkit-scrollbar-thumb {
+  background: #2a3647;
+  border-radius: 3px;
 }
 
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(61, 174, 233, 0.5);
+.gis-scroll::-webkit-scrollbar-thumb:hover {
+  background: #3d4f66;
 }
 
-@keyframes plasmaFadeIn {
-  from {
-    opacity: 0;
-    transform: translateY(6px) scale(0.988);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-.animate-plasma-in {
-  animation: plasmaFadeIn 170ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-}
-
-/* Subtle Breeze Dark styling for MapLibre GL attribution pills */
-.maplibregl-ctrl-attrib.maplibregl-compact,
-.maplibregl-ctrl-attrib {
-  background: rgba(11, 15, 22, 0.76) !important;
-  color: rgba(203, 213, 225, 0.78) !important;
-  border: 1px solid rgba(148, 163, 184, 0.16);
-  font-size: 9.5px !important;
-  line-height: 1.3 !important;
-  backdrop-filter: blur(8px);
-}
-
-.maplibregl-ctrl-attrib a {
-  color: #7dd3fc !important;
-}
-
-.maplibregl-ctrl-attrib-button {
-  background-color: rgba(15, 23, 42, 0.85) !important;
-  filter: invert(0.85) hue-rotate(180deg);
-}
-
+/* Dark theme overrides for MapLibre UI controls */
 .maplibregl-ctrl-group {
-  background: rgba(13, 19, 28, 0.92) !important;
-  border: 1px solid rgba(148, 163, 184, 0.24) !important;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55) !important;
-  backdrop-filter: blur(8px);
+  background: rgba(19, 25, 34, 0.92) !important;
+  border: 1px solid #25303f !important;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4) !important;
+  border-radius: 4px !important;
+  overflow: hidden;
 }
 
-.maplibregl-ctrl-group button + button {
-  border-top: 1px solid rgba(148, 163, 184, 0.16) !important;
+.maplibregl-ctrl-group button {
+  background-color: transparent !important;
+  color: #cbd5e1 !important;
+  border-color: #25303f !important;
+  width: 28px !important;
+  height: 28px !important;
 }
 
 .maplibregl-ctrl-group button:hover {
-  background: rgba(61, 174, 233, 0.2) !important;
+  background-color: rgba(56, 189, 248, 0.14) !important;
 }
 
 .maplibregl-ctrl-group button .maplibregl-ctrl-icon {
-  filter: invert(0.92) hue-rotate(180deg);
+  filter: invert(0.88);
 }
 
 .maplibregl-ctrl-scale {
-  background: rgba(13, 19, 28, 0.86) !important;
+  background: rgba(15, 20, 28, 0.85) !important;
+  border-color: #64748b !important;
   color: #cbd5e1 !important;
-  border-color: rgba(148, 163, 184, 0.55) !important;
-  font-family: var(--font-mono);
-  font-size: 9.5px !important;
-  backdrop-filter: blur(8px);
+  font-family: var(--font-mono) !important;
+  font-size: 10px !important;
+  padding: 1px 6px !important;
 }
 
-
+.maplibregl-ctrl-attrib {
+  display: none !important;
+}

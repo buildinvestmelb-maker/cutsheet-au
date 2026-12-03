@@ -10,6 +10,16 @@ export type AustralianState =
   | 'ACT'
   | 'NT';
 
+export type AppId =
+  | 'cutsheet-au'
+  | 'feaso-os'
+  | 'feasolab-au'
+  | 'homelab-au'
+  | 'formgen-au'
+  | 'enviro-sim-au'
+  | 'file-explorer'
+  | 'project-inspector';
+
 export type ParcelIdScheme = 'lot-dp' | 'spi' | 'lot-plan' | 'ct' | 'gnaf';
 
 export interface Mga2020Zone {

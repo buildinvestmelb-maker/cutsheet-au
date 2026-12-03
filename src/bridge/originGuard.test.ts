@@ -116,7 +116,13 @@ describe('CutSheet.lab DA-11 originGuard & frame-ancestors CSP', () => {
     const cspHeader = vercelConfig.headers
       .flatMap((entry) => entry.headers)
       .find((header) => header.key === 'Content-Security-Policy');
-    expect(cspHeader?.value).toBe(prodCsp);
+    const directives = (cspHeader?.value ?? '')
+      .split(';')
+      .map((part) => part.trim())
+      .filter(Boolean);
+    const frameAncestors = directives.find((d) => d.startsWith('frame-ancestors'));
+    expect(frameAncestors).toBe(prodCsp);
+    expect(frameAncestors).not.toContain('*');
   });
 
   it('resolves initial host origin from ancestorOrigins before referrer and returns null for untrusted parents', () => {
