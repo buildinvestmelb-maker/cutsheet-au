@@ -94,7 +94,17 @@ function MapLabAppShell() {
   const restoreFromShareHash = useAppStore((s) => s.restoreFromShareHash);
   const toast = useAppStore((s) => s.toast);
 
-  const { status: bridgeStatus, sendToFeasibility } = useStudioOsBridge();
+  const {
+    status: bridgeStatus,
+    syncPreview,
+    isPatchInFlight,
+    isCurrentPreviewSynced,
+    lastSyncedRevision,
+    lastSyncNotice,
+    errorMessage: bridgeErrorMessage,
+    snapProjectParcel,
+    sendToLabProject,
+  } = useStudioOsBridge();
 
   useEffect(() => {
     restoreFromShareHash();
@@ -203,7 +213,14 @@ function MapLabAppShell() {
         <InspectorDrawer
           onTriggerFileUpload={handleTriggerFileUpload}
           onCaptureMapSnapshot={() => snapshotGetterRef.current()}
-          onSendToFeasibility={sendToFeasibility}
+          onSendToFeasibility={sendToLabProject}
+          onSnapProjectParcel={snapProjectParcel}
+          syncPreview={syncPreview}
+          isPatchInFlight={isPatchInFlight}
+          isCurrentPreviewSynced={isCurrentPreviewSynced}
+          lastSyncedRevision={lastSyncedRevision}
+          lastSyncNotice={lastSyncNotice}
+          bridgeErrorMessage={bridgeErrorMessage}
         />
 
         <SiteCopilot onCaptureMapSnapshot={() => snapshotGetterRef.current()} />

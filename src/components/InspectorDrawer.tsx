@@ -55,6 +55,7 @@ import {
 } from '../engine/rasterInterchange';
 import { buildElvisPortalUrl } from '../engine/shareLink';
 import { detectStateForPolygon } from '../engine/stateOverlayRegistry';
+import type { MapLabSyncPreview } from '../bridge/types';
 import { useAppStore } from '../store/useAppStore';
 import type {
   AspectBreakdown,
@@ -68,6 +69,13 @@ interface InspectorDrawerProps {
   onTriggerFileUpload: () => void;
   onCaptureMapSnapshot: () => string | null;
   onSendToFeasibility: () => Promise<void>;
+  onSnapProjectParcel?: () => Promise<void>;
+  syncPreview?: MapLabSyncPreview | null;
+  isPatchInFlight?: boolean;
+  isCurrentPreviewSynced?: boolean;
+  lastSyncedRevision?: number | null;
+  lastSyncNotice?: string | null;
+  bridgeErrorMessage?: string | null;
 }
 
 const CONTOUR_INTERVALS: ContourInterval[] = [0.5, 1, 2, 5];
@@ -260,6 +268,13 @@ export function InspectorDrawer({
   onTriggerFileUpload,
   onCaptureMapSnapshot,
   onSendToFeasibility,
+  onSnapProjectParcel,
+  syncPreview = null,
+  isPatchInFlight = false,
+  isCurrentPreviewSynced = false,
+  lastSyncedRevision = null,
+  lastSyncNotice = null,
+  bridgeErrorMessage = null,
 }: InspectorDrawerProps) {
   const inspectorOpen = useAppStore((s) => s.inspectorOpen);
   const inspectorTab = useAppStore((s) => s.inspectorTab);
@@ -274,6 +289,7 @@ export function InspectorDrawer({
   const preferredSurveyMgaEpsg = useAppStore((s) => s.preferredSurveyMgaEpsg);
   const setPreferredSurveyMgaEpsg = useAppStore((s) => s.setPreferredSurveyMgaEpsg);
   const isAnalysing = useAppStore((s) => s.isAnalysing);
+  const isSnappingParcel = useAppStore((s) => s.isSnappingParcel);
   const analyseSite = useAppStore((s) => s.analyseSite);
   const requestFlyTo = useAppStore((s) => s.requestFlyTo);
   const isEmbeddedOS = useAppStore((s) => s.isEmbeddedOS);
@@ -922,7 +938,7 @@ export function InspectorDrawer({
         {isEmbeddedOS && osSiteMeta?.name && osSiteMeta?.state && (
           <div
             id="os-project-context"
-            className="rounded-[4px] bg-[#0e1b29] border border-[#224466] px-2.5 py-2 space-y-1"
+            className="rounded-[4px] bg-[#0e1b29] border border-[#224466] px-2.5 py-2 space-y-1.5"
           >
             <div className="flex items-center justify-between gap-2">
               <span className="text-[9.5px] font-mono-num uppercase tracking-wider text-[#7dd3fc]">
@@ -930,6 +946,7 @@ export function InspectorDrawer({
               </span>
               <span className="text-[9.5px] font-mono-num text-[#94a3b8]">
                 {osSiteMeta.state}
+                {typeof osSiteMeta.revision === 'number' ? ` · rev ${osSiteMeta.revision}` : ''}
               </span>
             </div>
             <div className="text-[11.5px] font-semibold text-[#f8fafc] leading-snug">
@@ -944,16 +961,206 @@ export function InspectorDrawer({
               <div
                 id="os-fallback-location-notice"
                 role="alert"
-                className="mt-1.5 rounded-[3px] bg-amber-950/55 border border-amber-500/60 px-2 py-1.5 flex items-start gap-1.5 text-[10.5px] text-amber-200 leading-snug"
+                className="mt-1 rounded-[3px] bg-amber-950/55 border border-amber-500/60 px-2 py-1.5 flex items-start gap-1.5 text-[10.5px] text-amber-200 leading-snug"
               >
                 <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
                 <span>
                   <strong>Set the site location first.</strong> This Lab project omits real site
-                  coordinates, so syncing earthworks back to the Lab desktop is disabled until a
-                  site location is set.
+                  coordinates. Snap a real parcel or draw a boundary inside Australia, then confirm
+                  the site location before sending solar hours or terrain.
                 </span>
               </div>
             )}
+            {onSnapProjectParcel && (osSiteMeta.coordinates || osSiteMeta.address) && (
+              <button
+                id="btn-snap-project-parcel"
+                type="button"
+                disabled={isSnappingParcel || isAnalysing}
+                onClick={() => void onSnapProjectParcel()}
+                className="w-full min-h-[30px] px-2.5 py-1 rounded-[4px] bg-[#13324d] hover:bg-[#194366] border border-[#2c7bb6] text-[11px] font-semibold text-[#e0f2fe] flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
+              >
+                <Crosshair className="w-3.5 h-3.5 text-[#38bdf8] shrink-0" />
+                <span>
+                  {isSnappingParcel
+                    ? 'Snapping project parcel...'
+                    : isAnalysing
+                      ? 'Analysing site...'
+                      : 'Snap Project Parcel & Analyse'}
+                </span>
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Explicit "Send to Lab project" review panel (DA-19 Decision 3: zero automatic patches) */}
+        {isEmbeddedOS && syncPreview && (
+          <div
+            id="os-send-lab-panel"
+            className="rounded-[4px] bg-[#0f1924] border border-[#2b4d6e] px-2.5 py-2 space-y-2"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-mono-num uppercase tracking-wider text-[#7dd3fc] font-semibold">
+                Send to Lab project
+              </span>
+              {syncPreview.mode === 'site-only-unlock' ? (
+                <span className="text-[9.5px] font-mono-num px-1.5 py-[1px] rounded-[2px] bg-amber-950/70 border border-amber-500/60 text-amber-200">
+                  Step 1 of 2 · Site only
+                </span>
+              ) : isCurrentPreviewSynced && lastSyncedRevision !== null ? (
+                <span className="text-[9.5px] font-mono-num px-1.5 py-[1px] rounded-[2px] bg-emerald-950/70 border border-emerald-500/60 text-emerald-300">
+                  Sent · rev {lastSyncedRevision}
+                </span>
+              ) : (
+                <span className="text-[9.5px] font-mono-num text-[#94a3b8]">
+                  Manual review
+                </span>
+              )}
+            </div>
+
+            {/* Exact fields that will be written */}
+            <div className="space-y-1.5 text-[10.5px] leading-snug">
+              <div className="rounded-[3px] bg-[#0b121b] border border-[#1d2e42] px-2 py-1.5 space-y-0.5">
+                <div className="text-[9.5px] font-mono-num uppercase tracking-wider text-[#7dd3fc]">
+                  Site
+                </div>
+                {syncPreview.site.address && (
+                  <div className="text-[#e2e8f0] truncate" title={syncPreview.site.address}>
+                    Address: <span className="text-[#f8fafc]">{syncPreview.site.address}</span>
+                  </div>
+                )}
+                <div className="flex items-center justify-between gap-2 text-[#cbd5e1]">
+                  <span>Lot / Plan</span>
+                  <span className="font-mono-num text-[#f8fafc] truncate">
+                    {syncPreview.site.lotPlan ?? 'User boundary'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 text-[#cbd5e1]">
+                  <span>Gross Area</span>
+                  <span className="font-mono-num text-[#f8fafc]">
+                    {fmt(syncPreview.site.grossAreaSqm, 1)} m²
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 text-[#94a3b8] text-[9.5px]">
+                  <span>Coords ({syncPreview.site.state})</span>
+                  <span className="font-mono-num">
+                    {syncPreview.site.coordinates.lat.toFixed(5)}, {syncPreview.site.coordinates.lng.toFixed(5)} · Z{syncPreview.site.mgaZone}
+                  </span>
+                </div>
+                {syncPreview.site.clearsNetAreaSqm ? (
+                  <div
+                    id="os-net-area-clear-note"
+                    className="mt-1 rounded-[2px] bg-amber-950/50 border border-amber-600/50 px-1.5 py-1 text-[9.5px] text-amber-200"
+                  >
+                    Existing net area ({fmt(syncPreview.site.priorNetAreaSqm ?? 0, 0)} m²) exceeds
+                    the new gross area ({fmt(syncPreview.site.grossAreaSqm, 1)} m²), so{' '}
+                    <code>site.netAreaSqm</code> will be cleared to <code>null</code> (Feaso.lab
+                    keeps its own NDA).
+                  </div>
+                ) : (
+                  <div className="text-[9.5px] text-[#68788c]">
+                    Net developable area left untouched.
+                  </div>
+                )}
+              </div>
+
+              {syncPreview.mode === 'site-only-unlock' ? (
+                <div className="rounded-[3px] bg-amber-950/40 border border-amber-500/50 px-2 py-1.5 text-[10px] text-amber-200">
+                  Confirming sets real <code>site</code> coordinates first. Solar hours and terrain
+                  volumes unlock once Lab Computer acknowledges the site location.
+                </div>
+              ) : (
+                <>
+                  {syncPreview.environment && (
+                    <div className="rounded-[3px] bg-[#0b121b] border border-[#1d2e42] px-2 py-1.5 space-y-0.5">
+                      <div className="text-[9.5px] font-mono-num uppercase tracking-wider text-amber-300">
+                        Environment
+                      </div>
+                      <div className="flex items-center justify-between gap-2 text-[#cbd5e1]">
+                        <span>Winter Solar (21 Jun)</span>
+                        <span className="font-mono-num text-[#f8fafc]">
+                          {syncPreview.environment.solarHours.toFixed(1)} h
+                        </span>
+                      </div>
+                      <div className="text-[9.5px] text-[#68788c]">
+                        Statutory BAL, flood overlay, wind &amp; climate left untouched (D8 ponding
+                        stays screening-only).
+                      </div>
+                    </div>
+                  )}
+
+                  {syncPreview.terrain && (
+                    <div className="rounded-[3px] bg-[#0b121b] border border-[#1d2e42] px-2 py-1.5 space-y-0.5">
+                      <div className="text-[9.5px] font-mono-num uppercase tracking-wider text-emerald-300">
+                        Terrain
+                      </div>
+                      <div className="grid grid-cols-3 gap-1 font-mono-num text-[10px] pt-0.5">
+                        <div>
+                          <div className="text-[9px] text-[#68788c]">Cut</div>
+                          <div className="text-red-300">{fmt(syncPreview.terrain.cutM3)} m³</div>
+                        </div>
+                        <div>
+                          <div className="text-[9px] text-[#68788c]">Fill</div>
+                          <div className="text-sky-300">{fmt(syncPreview.terrain.fillM3)} m³</div>
+                        </div>
+                        <div>
+                          <div className="text-[9px] text-[#68788c]">Net</div>
+                          <div className="text-[#f8fafc]">
+                            {syncPreview.terrain.netBalanceM3 >= 0 ? '+' : ''}
+                            {fmt(syncPreview.terrain.netBalanceM3)} m³
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 text-[9.5px] text-[#94a3b8] pt-0.5 border-t border-[#182534]">
+                        <span>FFL (AHD)</span>
+                        <span className="font-mono-num text-[#cbd5e1]">
+                          {syncPreview.terrain.isAhd && syncPreview.terrain.fflAhdM !== null
+                            ? `${syncPreview.terrain.fflAhdM.toFixed(2)} m AHD`
+                            : 'null (GEM-15 / EGM96 — not AHD)'}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+
+            {(bridgeErrorMessage || lastSyncNotice) && (
+              <div
+                id="os-send-lab-status"
+                className={`text-[10px] rounded-[3px] px-2 py-1 border ${
+                  bridgeErrorMessage
+                    ? 'bg-red-950/50 border-red-500/50 text-red-200'
+                    : 'bg-emerald-950/45 border-emerald-500/45 text-emerald-200'
+                }`}
+              >
+                {bridgeErrorMessage || lastSyncNotice}
+              </div>
+            )}
+
+            <button
+              id="btn-send-to-lab-project"
+              type="button"
+              disabled={isPatchInFlight || isCurrentPreviewSynced}
+              onClick={() => void onSendToFeasibility()}
+              className={`w-full min-h-[30px] px-2.5 py-1 rounded-[4px] text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 ${
+                syncPreview.mode === 'site-only-unlock'
+                  ? 'bg-amber-600 hover:bg-amber-500 text-slate-950'
+                  : isCurrentPreviewSynced
+                    ? 'bg-emerald-900/60 border border-emerald-500/50 text-emerald-200'
+                    : 'bg-[#0284c7] hover:bg-[#0369a1] text-white'
+              }`}
+            >
+              <Send className="w-3 h-3 shrink-0" />
+              <span>
+                {isPatchInFlight
+                  ? 'Sending to Lab project...'
+                  : syncPreview.mode === 'site-only-unlock'
+                    ? 'Confirm & Set Site Location'
+                    : isCurrentPreviewSynced
+                      ? `Sent to Lab project${lastSyncedRevision !== null ? ` (rev ${lastSyncedRevision})` : ''}`
+                      : 'Send to Lab project'}
+              </span>
+            </button>
           </div>
         )}
 
@@ -1927,13 +2134,13 @@ export function InspectorDrawer({
                   </div>
                 </div>
 
-                {/* Natural Depressions / Potential Retarding Basins */}
+                {/* Natural Depressions / Potential Retarding Basins (D8 Screening Only) */}
                 <div className="gis-well rounded-[4px] p-2.5 space-y-2">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-1.5">
                     <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[#8b9bb0]">
-                      Low-Point Ponding Basins
+                      Low-Point Ponding (D8 Screening)
                     </span>
-                    <label className="inline-flex items-center gap-1.5 text-[11px] text-[#cbd5e1] cursor-pointer">
+                    <label className="inline-flex items-center gap-1.5 text-[11px] text-[#cbd5e1] cursor-pointer shrink-0">
                       <input
                         id="chk-show-basins"
                         type="checkbox"
@@ -1943,6 +2150,10 @@ export function InspectorDrawer({
                       />
                       Highlight
                     </label>
+                  </div>
+                  <div className="text-[9.5px] text-[#68788c] leading-snug">
+                    Local DTM overland ponding screening only — not a statutory flood/LSIO overlay
+                    and not written to the Lab project.
                   </div>
 
                   <div className="flex items-center justify-between text-[11px] bg-[#151d28] border border-[#232f40] rounded-[3px] px-2 py-1.5">
@@ -3473,8 +3684,9 @@ export function InspectorDrawer({
                   <button
                     id="btn-send-feasibility"
                     type="button"
+                    disabled={isEmbeddedOS && (isPatchInFlight || isCurrentPreviewSynced)}
                     onClick={() => void onSendToFeasibility()}
-                    className={`w-full h-[28px] rounded-[4px] text-[11px] font-medium flex items-center justify-center gap-1.5 transition-colors ${
+                    className={`w-full h-[28px] rounded-[4px] text-[11px] font-medium flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 ${
                       isEmbeddedOS
                         ? 'bg-[#0284c7] hover:bg-[#0369a1] text-white font-semibold'
                         : 'bg-[#141d29] hover:bg-[#1c2838] border border-[#253345] text-[#94a3b8] hover:text-[#e2e8f0]'
@@ -3482,7 +3694,13 @@ export function InspectorDrawer({
                   >
                     <Send className="w-3 h-3" />
                     {isEmbeddedOS
-                      ? 'Send Terrain & Earthworks to Host App'
+                      ? isPatchInFlight
+                        ? 'Sending to Lab project...'
+                        : syncPreview?.mode === 'site-only-unlock'
+                          ? 'Confirm & Set Site Location'
+                          : isCurrentPreviewSynced
+                            ? 'Sent to Lab project'
+                            : 'Send to Lab project'
                       : 'Copy Engineering Summary JSON'}
                   </button>
 

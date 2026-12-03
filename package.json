@@ -6,13 +6,15 @@
   "description": "Map Lab. DA — 3D Site Topography, Hydrology & Earthworks Studio for Australia.",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "verify:contract": "node vendor/lab-contract/scripts/verify-manifest.mjs --check",
+    "build": "npm run verify:contract && tsc -b && vite build",
     "typecheck": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.node.json --noEmit",
-    "lint": "oxlint",
+    "lint": "oxlint src api tests",
     "preview": "vite preview",
     "test": "vitest run && tsx tests/verify_site_studio_engines.ts && tsx tests/verify_cesium_extractions.ts"
   },
   "dependencies": {
+    "@development-awareness/lab-contract": "file:./vendor/lab-contract",
     "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.2",
     "geotiff": "^3.0.5",

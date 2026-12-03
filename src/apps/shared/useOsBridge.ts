@@ -7,6 +7,21 @@ import {
   useState,
 } from 'react';
 import {
+  applyProjectPatch,
+  createAppFocusMessage,
+  createAppReadyMessage,
+  createNotifyMessage,
+  createOpenAppMessage,
+  resolveCanonicalAppId,
+  validateProjectPatchV2,
+  validateProjectV2,
+  type LabAppId,
+  type OpenAppTargetId,
+  type OsPatchRejectedMessageV2,
+  type ProjectV2,
+  type ToastLevel,
+} from '@development-awareness/lab-contract';
+import {
   APP_FOCUS_THROTTLE_MS,
   createWindowRateLimiter,
   isAllowedHostOrigin,
@@ -16,18 +31,18 @@ import {
   validateInboundHostMessage,
 } from '../../bridge/originGuard';
 import {
-  getMga2020FromLng,
-  isForbiddenObjectKey,
-  mergeSiteProject,
-  type AppId,
-  type AustralianState,
-  type ChildToHostMessage,
-  type DeepPartial,
-  type HostToChildMessage,
-  type SiteProject,
-  type ToastLevel,
-} from '../../bridge/types';
+  APP_ID,
+  APP_VERSION,
+  BRIDGE_PROTOCOL_VERSION,
+  buildMapLabPatchMessage,
+  formatPatchRejectedNotice,
+  isSiteLocationUnlockPatch,
+  parseInboundHostMessage,
+} from '../../bridge/protocol';
+import type { MapLabOutboundMessage, MapLabPatch } from '../../bridge/types';
 import { DEFAULT_PROJECT } from '../../bridge/defaultProject';
+
+export { BRIDGE_PROTOCOL_VERSION };
 
 export type BridgeConnectionStatus =
   | 'loading'
@@ -37,29 +52,39 @@ export type BridgeConnectionStatus =
   | 'error';
 
 export interface UseOsBridgeResult {
-  project: SiteProject | null;
+  project: ProjectV2 | null;
   status: BridgeConnectionStatus;
   errorMessage: string | null;
   renderActive: boolean;
   lastSyncSource: string | null;
   isEmbedded: boolean;
-  /** True when the active project omitted lat/lng and uses state-capital coordinates solely to position the map. */
+  /** True when the active project has `site.coordinates === null` (camera uses state-capital fallback only). */
   hasFallbackCoordinates: boolean;
-  sendPatch: (patch: DeepPartial<SiteProject>) => boolean;
+  /** Authoritative desktop revision from OS_INIT / OS_PROJECT_SYNC / OS_PATCH_REJECTED. */
+  revision: number | null;
+  /** True while a PROJECT_PATCH is awaiting desktop OS_PROJECT_SYNC ack or OS_PATCH_REJECTED. */
+  isPatchInFlight: boolean;
+  /** Monotonic counter incremented ONLY on commit acks (`OS_PROJECT_SYNC` from `cutsheet-au`). */
+  commitAckSeq: number;
+  /** Monotonic counter incremented on `OS_INIT` and external `OS_PROJECT_SYNC` updates. */
+  externalSyncSeq: number;
+  /** Most recent OS_PATCH_REJECTED payload, cleared on next successful sync/ack. */
+  lastPatchRejection: OsPatchRejectedMessageV2 | null;
+  sendPatch: (patch: MapLabPatch) => boolean;
   notify: (title: string, message?: string, level?: ToastLevel) => void;
-  openApp: (targetAppId: AppId, payload?: Record<string, unknown>) => void;
+  openApp: (targetAppId: string, context?: Record<string, string | number | boolean | null>) => void;
   retryHandshake: () => void;
-  applyLocalProject: (project: SiteProject) => void;
+  applyLocalProject: (project: ProjectV2) => void;
 }
 
 export interface DirectOsBridgeContextValue {
-  project: SiteProject;
+  project: ProjectV2;
   renderActive: boolean;
   lastSyncSource: string | null;
-  sendPatch: (patch: DeepPartial<SiteProject>) => boolean;
+  sendPatch: (patch: MapLabPatch) => boolean;
   notify: (title: string, message?: string, level?: ToastLevel) => void;
-  openApp: (targetAppId: AppId, payload?: Record<string, unknown>) => void;
-  applyLocalProject: (project: SiteProject) => void;
+  openApp: (targetAppId: string, context?: Record<string, string | number | boolean | null>) => void;
+  applyLocalProject: (project: ProjectV2) => void;
 }
 
 export const DirectOsBridgeContext =
@@ -68,37 +93,21 @@ export const DirectOsBridgeContext =
 export interface UseOsBridgeOptions {
   /** Timeout in milliseconds to await OS_INIT when embedded (default: 4000ms). */
   handshakeTimeoutMs?: number;
+  /** Timeout in milliseconds before an unacknowledged in-flight patch resets so user can retry (default: 8000ms). */
+  patchAckTimeoutMs?: number;
+  /** Optional callback fired when desktop rejects a PROJECT_PATCH. */
+  onPatchRejected?: (rejection: OsPatchRejectedMessageV2) => void;
+  /** Optional callback fired when desktop acknowledges our own PROJECT_PATCH via OS_PROJECT_SYNC. */
+  onCommitAck?: (project: ProjectV2, revision: number) => void;
+}
+
+interface PendingMapLabPatch {
+  projectId: string;
+  patch: MapLabPatch;
 }
 
 const DEFAULT_HANDSHAKE_TIMEOUT_MS = 4000;
-const BRIDGE_APP_VERSION = '3.0.0';
-export const BRIDGE_PROTOCOL_VERSION = '1.0';
-const PROTOCOL_V1_RE = /^1\.(0|[1-9]\d*)$/;
-
-/**
- * Capital city fallback coordinates matching AU_STATE_SPATIAL_REGISTRY for all 8
- * Australian states and territories. Used when a desktop project (such as the
- * default Bayside preset) omits site coordinates on the 1.x wire shape.
- */
-const STATE_CAPITAL_COORDS: Readonly<
-  Record<AustralianState, { lat: number; lng: number }>
-> = {
-  NSW: { lat: -33.8688, lng: 151.2093 },
-  VIC: { lat: -37.8136, lng: 144.9631 },
-  QLD: { lat: -27.4698, lng: 153.0251 },
-  WA: { lat: -31.9505, lng: 115.8605 },
-  SA: { lat: -34.9285, lng: 138.6007 },
-  TAS: { lat: -42.8821, lng: 147.3272 },
-  ACT: { lat: -35.2809, lng: 149.13 },
-  NT: { lat: -12.4634, lng: 130.8456 },
-};
-
-function isAustralianState(value: unknown): value is AustralianState {
-  return (
-    typeof value === 'string' &&
-    Object.prototype.hasOwnProperty.call(STATE_CAPITAL_COORDS, value)
-  );
-}
+const DEFAULT_PATCH_ACK_TIMEOUT_MS = 8000;
 
 function detectIsEmbedded(): boolean {
   if (typeof window === 'undefined') return false;
@@ -109,233 +118,42 @@ function detectIsEmbedded(): boolean {
   }
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return false;
-  }
-  const proto = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
+function cloneProjectV2(project: ProjectV2): ProjectV2 {
+  return JSON.parse(JSON.stringify(project)) as ProjectV2;
 }
 
-function hasForbiddenKeys(
-  value: unknown,
-  seen = new WeakSet<object>(),
-): boolean {
-  if (typeof value !== 'object' || value === null) return false;
-  if (seen.has(value)) return false;
-  seen.add(value);
-
-  if (Array.isArray(value)) {
-    return value.some((item) => hasForbiddenKeys(item, seen));
-  }
-
-  for (const key of Object.getOwnPropertyNames(value)) {
-    if (isForbiddenObjectKey(key)) {
-      return true;
-    }
-    if (hasForbiddenKeys((value as Record<string, unknown>)[key], seen)) {
-      return true;
-    }
-  }
-
-  return false;
-}
-
-export interface NormalizedIncomingSiteProject {
-  project: SiteProject;
-  /** True when location.lat/lng were omitted and capital fallback coordinates were applied solely to position the map. */
-  hasFallbackCoordinates: boolean;
+export function isHostToChildMessage(data: unknown): boolean {
+  return parseInboundHostMessage(data, 'validation', { error: () => {}, warn: () => {} }).ok;
 }
 
 /**
- * Validates and normalises an incoming 1.x SiteProject payload from devaware-os,
- * returning both the normalised project and whether state-capital fallback coordinates
- * were used. Fallback coordinates are strictly for positioning the map — CutSheet.lab
- * never sends a PROJECT_PATCH computed from fallback coordinates.
- */
-export function normalizeIncomingSiteProjectWithMeta(
-  value: unknown,
-): NormalizedIncomingSiteProject | null {
-  if (!isPlainObject(value) || hasForbiddenKeys(value)) {
-    return null;
-  }
-
-  const rawProjectId =
-    typeof value.projectId === 'string' && value.projectId.trim().length > 0
-      ? value.projectId.trim()
-      : typeof value.id === 'string' && value.id.trim().length > 0
-        ? value.id.trim()
-        : '';
-
-  const rawName =
-    typeof value.name === 'string' && value.name.trim().length > 0
-      ? value.name.trim()
-      : '';
-
-  if (!rawProjectId || !rawName) {
-    return null;
-  }
-
-  if (!isPlainObject(value.location)) {
-    return null;
-  }
-
-  const loc = value.location;
-  if (!isAustralianState(loc.state)) {
-    return null;
-  }
-  const state: AustralianState = loc.state;
-
-  const hasLat = loc.lat !== undefined && loc.lat !== null;
-  const hasLng = loc.lng !== undefined && loc.lng !== null;
-  if (hasLat !== hasLng) {
-    return null;
-  }
-
-  let lat: number;
-  let lng: number;
-  let hasFallbackCoordinates = false;
-  if (hasLat && hasLng) {
-    if (
-      typeof loc.lat !== 'number' ||
-      !Number.isFinite(loc.lat) ||
-      loc.lat < -90 ||
-      loc.lat > 90 ||
-      typeof loc.lng !== 'number' ||
-      !Number.isFinite(loc.lng) ||
-      loc.lng < -180 ||
-      loc.lng > 180
-    ) {
-      return null;
-    }
-    lat = loc.lat;
-    lng = loc.lng;
-  } else {
-    const fallback = STATE_CAPITAL_COORDS[state];
-    lat = fallback.lat;
-    lng = fallback.lng;
-    hasFallbackCoordinates = true;
-  }
-
-  const computedMga = getMga2020FromLng(lng);
-  const hasMgaZone = loc.mgaZone !== undefined && loc.mgaZone !== null;
-  let mgaZone: number;
-  if (hasMgaZone) {
-    if (
-      typeof loc.mgaZone !== 'number' ||
-      !Number.isFinite(loc.mgaZone) ||
-      !Number.isInteger(loc.mgaZone) ||
-      loc.mgaZone < 49 ||
-      loc.mgaZone > 56
-    ) {
-      return null;
-    }
-    mgaZone = loc.mgaZone;
-  } else {
-    mgaZone = computedMga.mgaZone;
-  }
-
-  const hasMgaEpsg = loc.mgaEpsg !== undefined && loc.mgaEpsg !== null;
-  let mgaEpsg: string;
-  if (hasMgaEpsg) {
-    if (typeof loc.mgaEpsg !== 'string' || loc.mgaEpsg.trim().length === 0) {
-      return null;
-    }
-    mgaEpsg = loc.mgaEpsg.trim();
-  } else {
-    mgaEpsg = `EPSG:${7800 + mgaZone}`;
-  }
-
-  if (
-    value.geometry !== undefined &&
-    value.geometry !== null &&
-    !isPlainObject(value.geometry)
-  ) {
-    return null;
-  }
-
-  const updatedAt =
-    typeof value.updatedAt === 'string' && value.updatedAt.trim().length > 0
-      ? value.updatedAt.trim()
-      : new Date().toISOString();
-
-  const cloned = JSON.parse(JSON.stringify(value)) as SiteProject;
-  cloned.projectId = rawProjectId;
-  cloned.name = rawName;
-  cloned.updatedAt = updatedAt;
-  cloned.location = {
-    ...cloned.location,
-    state,
-    lat,
-    lng,
-    mgaZone,
-    mgaEpsg,
-  };
-  if (!cloned.geometry || typeof cloned.geometry !== 'object') {
-    cloned.geometry = {};
-  }
-
-  return { project: cloned, hasFallbackCoordinates };
-}
-
-export function normalizeIncomingSiteProject(
-  value: unknown,
-): SiteProject | null {
-  return normalizeIncomingSiteProjectWithMeta(value)?.project ?? null;
-}
-
-function cloneSiteProject(project: SiteProject): SiteProject {
-  const cloned = JSON.parse(JSON.stringify(project)) as SiteProject;
-  if (!cloned.geometry || typeof cloned.geometry !== 'object') {
-    cloned.geometry = {};
-  }
-  return cloned;
-}
-
-export function isHostToChildMessage(
-  data: unknown,
-): data is HostToChildMessage {
-  if (!isPlainObject(data) || typeof data.type !== 'string') {
-    return false;
-  }
-  if (
-    data.type !== 'OS_INIT' &&
-    data.type !== 'OS_PROJECT_SYNC' &&
-    data.type !== 'OS_RENDER_STATE'
-  ) {
-    return false;
-  }
-  if (data.protocolVersion !== undefined) {
-    if (
-      typeof data.protocolVersion !== 'string' ||
-      !PROTOCOL_V1_RE.test(data.protocolVersion)
-    ) {
-      return false;
-    }
-  }
-  return true;
-}
-
-/**
- * Shared typed @devaware/os-bridge (1.x protocol) React hook for CutSheet.lab.
+ * Shared typed @development-awareness/lab-contract (protocol 2.0) React hook for Map Lab. DA (`cutsheet-au`).
  *
- * Enforces the DA-11 exact desktop origin allowlist (`https://www.developmentawareness.com`,
- * `https://developmentawareness.com`, plus test-only `VITE_BRIDGE_EXTRA_ORIGINS` ignored in
- * Vercel production), `event.source === window.parent`, 64 KiB cap, and 30 msg/s rate limit.
- * Posts exclusively to the verified desktop origin, handles referrer-stripped / Firefox
- * handshakes via the desktop's proactive `OS_INIT`, and preserves standalone mode.
+ * - Preserves all DA-11 / DA-12 security boundaries: exact Lab desktop origin allowlist
+ *   (`https://www.developmentawareness.com`, `https://developmentawareness.com`, plus test-only
+ *   `VITE_BRIDGE_EXTRA_ORIGINS` forced empty in `VERCEL_ENV=production`), `event.source === window.parent`,
+ *   64 KiB cap, 30 msg/s rate limit, and zero `postMessage(..., '*')`.
+ * - Speaks strictly protocol `2.0` outbound and retains a narrow `1.x` inbound compatibility shim
+ *   so referrer-stripped / Firefox browsers bootstrap cleanly from the desktop's proactive `1.0` `OS_INIT`.
+ * - Tracks desktop revision strictly from authoritative `OS_INIT` / `OS_PROJECT_SYNC` / `OS_PATCH_REJECTED`
+ *   messages (never optimistically incrementing on send) and handles `OS_PROJECT_SYNC` commit acks cleanly.
+ * - Enforces constrained fallback-coordinates protection (DA-19 Decision 2): while `site.coordinates === null`,
+ *   rejects any `environment`, `terrain`, or fallback-derived patch; allows ONLY a `site`-only unlock patch
+ *   carrying real Australian coordinates, and unlocks `environment`/`terrain` only after desktop ack.
  */
 export function useOsBridge(
-  appId: AppId,
+  appId: LabAppId = APP_ID,
   options: UseOsBridgeOptions = {},
 ): UseOsBridgeResult {
   const directBridge = useContext(DirectOsBridgeContext);
   const handshakeTimeoutMs =
     options.handshakeTimeoutMs ?? DEFAULT_HANDSHAKE_TIMEOUT_MS;
+  const patchAckTimeoutMs =
+    options.patchAckTimeoutMs ?? DEFAULT_PATCH_ACK_TIMEOUT_MS;
 
   const [isEmbedded] = useState<boolean>(() => detectIsEmbedded());
-  const [project, setProject] = useState<SiteProject | null>(() =>
-    detectIsEmbedded() ? null : cloneSiteProject(DEFAULT_PROJECT),
+  const [project, setProject] = useState<ProjectV2 | null>(() =>
+    detectIsEmbedded() ? null : cloneProjectV2(DEFAULT_PROJECT),
   );
   const [status, setStatus] = useState<BridgeConnectionStatus>(() =>
     detectIsEmbedded() ? 'loading' : 'standalone',
@@ -347,14 +165,38 @@ export function useOsBridge(
   );
   const [hasFallbackCoordinates, setHasFallbackCoordinates] =
     useState<boolean>(false);
+  const [revision, setRevision] = useState<number | null>(() =>
+    detectIsEmbedded() ? null : DEFAULT_PROJECT.identity.revision,
+  );
+  const [isPatchInFlight, setIsPatchInFlight] = useState<boolean>(false);
+  const [commitAckSeq, setCommitAckSeq] = useState<number>(0);
+  const [externalSyncSeq, setExternalSyncSeq] = useState<number>(0);
+  const [lastPatchRejection, setLastPatchRejection] =
+    useState<OsPatchRejectedMessageV2 | null>(null);
 
   const [handshakeAttempt, setHandshakeAttempt] = useState<number>(0);
 
   const timeoutRef = useRef<number | null>(null);
+  const patchAckTimerRef = useRef<number | null>(null);
   const hostOriginRef = useRef<string | null>(null);
   const readySentRef = useRef<boolean>(false);
   const lastFocusSentAtRef = useRef<number>(0);
   const hasFallbackCoordinatesRef = useRef<boolean>(false);
+  const osProjectIdRef = useRef<string | null>(
+    detectIsEmbedded() ? null : DEFAULT_PROJECT.identity.id,
+  );
+  const osRevisionRef = useRef<number | null>(
+    detectIsEmbedded() ? null : DEFAULT_PROJECT.identity.revision,
+  );
+  const pendingPatchRef = useRef<PendingMapLabPatch | null>(null);
+  const staleRetryCountRef = useRef<number>(0);
+
+  const onPatchRejectedRef = useRef(options.onPatchRejected);
+  const onCommitAckRef = useRef(options.onCommitAck);
+  useEffect(() => {
+    onPatchRejectedRef.current = options.onPatchRejected;
+    onCommitAckRef.current = options.onCommitAck;
+  }, [options.onCommitAck, options.onPatchRejected]);
 
   const clearHandshakeTimer = useCallback(() => {
     if (timeoutRef.current !== null && typeof window !== 'undefined') {
@@ -363,9 +205,16 @@ export function useOsBridge(
     }
   }, []);
 
+  const clearPatchAckTimer = useCallback(() => {
+    if (patchAckTimerRef.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(patchAckTimerRef.current);
+      patchAckTimerRef.current = null;
+    }
+  }, []);
+
   const postToParent = useCallback(
     (
-      message: ChildToHostMessage,
+      message: MapLabOutboundMessage,
     ): { ok: true } | { ok: false; error: string } => {
       if (typeof window === 'undefined' || !detectIsEmbedded()) {
         return {
@@ -383,13 +232,8 @@ export function useOsBridge(
         };
       }
 
-      const wireMessage: ChildToHostMessage = {
-        protocolVersion: BRIDGE_PROTOCOL_VERSION,
-        ...message,
-      };
-
       try {
-        window.parent.postMessage(wireMessage, targetOrigin);
+        window.parent.postMessage(message, targetOrigin);
         return { ok: true };
       } catch (err) {
         const detail =
@@ -437,70 +281,174 @@ export function useOsBridge(
         return;
       }
 
-      if (!isHostToChildMessage(verdict.data)) {
+      const parsed = parseInboundHostMessage(verdict.data, verdict.origin);
+      if (!parsed.ok) {
+        if (parsed.reason !== 'unsupported_protocol_version') {
+          logBridgeDrop(parsed.reason, { origin: verdict.origin });
+        }
         return;
       }
 
       hostOriginRef.current = verdict.origin;
       setVerifiedHostOrigin(verdict.origin);
 
-      const msg = verdict.data;
+      const msg = parsed.message;
 
       switch (msg.type) {
         case 'OS_INIT': {
           clearHandshakeTimer();
           if (!readySentRef.current) {
-            const replyResult = postToParent({
-              type: 'APP_READY',
-              appId,
-              version: BRIDGE_APP_VERSION,
-            });
+            const replyResult = postToParent(
+              createAppReadyMessage({
+                appId,
+                appVersion: APP_VERSION,
+              }),
+            );
             readySentRef.current = replyResult.ok;
           }
-          const normalized = normalizeIncomingSiteProjectWithMeta(msg.project);
-          if (!normalized) {
+          if (!msg.project) {
             setStatus('error');
             setErrorMessage(
-              'Received a malformed or unsafe SiteProject payload from devaware-os during OS_INIT.',
+              'Received a malformed or unsafe project payload from devaware-os during OS_INIT.',
             );
             return;
           }
-          hasFallbackCoordinatesRef.current = normalized.hasFallbackCoordinates;
-          setHasFallbackCoordinates(normalized.hasFallbackCoordinates);
-          setProject(normalized.project);
+          const fallbackCoords = msg.project.site.coordinates === null;
+          osProjectIdRef.current = msg.project.identity.id;
+          osRevisionRef.current = msg.project.identity.revision;
+          hasFallbackCoordinatesRef.current = fallbackCoords;
+          pendingPatchRef.current = null;
+          staleRetryCountRef.current = 0;
+          clearPatchAckTimer();
+          setIsPatchInFlight(false);
+          setHasFallbackCoordinates(fallbackCoords);
+          setRevision(msg.project.identity.revision);
+          setProject(msg.project);
           setRenderActive(msg.active !== false);
           setLastSyncSource('OS_INIT');
+          setLastPatchRejection(null);
           setErrorMessage(null);
           setStatus('ready');
+          setExternalSyncSeq((seq) => seq + 1);
           break;
         }
 
         case 'OS_PROJECT_SYNC': {
           clearHandshakeTimer();
-          const normalized = normalizeIncomingSiteProjectWithMeta(msg.project);
-          if (!normalized) {
-            setStatus('error');
-            setErrorMessage(
-              'Received a malformed or unsafe SiteProject payload during OS_PROJECT_SYNC.',
-            );
+          const source =
+            typeof msg.sourceAppId === 'string' && msg.sourceAppId.trim().length > 0
+              ? msg.sourceAppId.trim()
+              : 'lab-os';
+
+          const isSelfCommitAck =
+            source === appId || resolveCanonicalAppId(source) === appId;
+
+          if (isSelfCommitAck) {
+            // Commit ack from desktop for our own patch: update authoritative revision,
+            // cached project, and fallback-coords lock only — never re-fly or re-emit.
+            clearPatchAckTimer();
+            pendingPatchRef.current = null;
+            staleRetryCountRef.current = 0;
+            setIsPatchInFlight(false);
+            setLastPatchRejection(null);
+            setErrorMessage(null);
+
+            const ackRev = msg.revision ?? msg.project?.identity.revision ?? null;
+            if (ackRev !== null) {
+              osRevisionRef.current = ackRev;
+              setRevision(ackRev);
+            }
+            if (msg.project) {
+              const fallbackCoords = msg.project.site.coordinates === null;
+              osProjectIdRef.current = msg.project.identity.id;
+              hasFallbackCoordinatesRef.current = fallbackCoords;
+              setHasFallbackCoordinates(fallbackCoords);
+              setProject(msg.project);
+              if (ackRev !== null) {
+                onCommitAckRef.current?.(msg.project, ackRev);
+              }
+            }
+            setLastSyncSource(appId);
+            setStatus('ready');
+            setCommitAckSeq((seq) => seq + 1);
             return;
           }
-          const source =
-            typeof msg.sourceAppId === 'string' &&
-            msg.sourceAppId.trim().length > 0
-              ? msg.sourceAppId.trim()
-              : 'OS_PROJECT_SYNC';
-          hasFallbackCoordinatesRef.current = normalized.hasFallbackCoordinates;
-          setHasFallbackCoordinates(normalized.hasFallbackCoordinates);
-          setProject(normalized.project);
+
+          if (!msg.project) {
+            if (msg.revision !== null) {
+              osRevisionRef.current = msg.revision;
+              setRevision(msg.revision);
+            }
+            return;
+          }
+
+          const switchedProject = osProjectIdRef.current !== msg.project.identity.id;
+          const nextRev = msg.revision ?? msg.project.identity.revision;
+          const fallbackCoords = msg.project.site.coordinates === null;
+          osProjectIdRef.current = msg.project.identity.id;
+          osRevisionRef.current = nextRev;
+          hasFallbackCoordinatesRef.current = fallbackCoords;
+          if (switchedProject) {
+            clearPatchAckTimer();
+            pendingPatchRef.current = null;
+            staleRetryCountRef.current = 0;
+            setIsPatchInFlight(false);
+            setLastPatchRejection(null);
+          }
+          setHasFallbackCoordinates(fallbackCoords);
+          setRevision(nextRev);
+          setProject(msg.project);
           setLastSyncSource(source);
           setErrorMessage(null);
           setStatus('ready');
+          setExternalSyncSeq((seq) => seq + 1);
+          break;
+        }
+
+        case 'OS_PATCH_REJECTED': {
+          const rej = msg.message;
+          osRevisionRef.current = rej.revision;
+          setRevision(rej.revision);
+
+          const pending = pendingPatchRef.current;
+          if (
+            rej.reason === 'stale_revision' &&
+            pending &&
+            staleRetryCountRef.current < 1
+          ) {
+            staleRetryCountRef.current = 1;
+            const retryMsg = buildMapLabPatchMessage({
+              projectId: pending.projectId,
+              patch: pending.patch,
+              baseRevision: rej.revision,
+            });
+            if (retryMsg) {
+              const retryRes = postToParent(retryMsg);
+              if (retryRes.ok) {
+                return;
+              }
+            }
+          }
+
+          clearPatchAckTimer();
+          pendingPatchRef.current = null;
+          staleRetryCountRef.current = 0;
+          setIsPatchInFlight(false);
+          setLastPatchRejection(rej);
+          setErrorMessage(formatPatchRejectedNotice(rej));
+          onPatchRejectedRef.current?.(rej);
           break;
         }
 
         case 'OS_RENDER_STATE': {
           setRenderActive(Boolean(msg.active));
+          break;
+        }
+
+        case 'OS_THEME_SYNC':
+        case 'OS_AUTH_HANDOFF':
+        case 'OS_AUTH_SIGN_OUT': {
+          // Valid protocol 2.x messages acknowledged without dropping or erroring.
           break;
         }
       }
@@ -516,10 +464,7 @@ export function useOsBridge(
         return;
       }
       lastFocusSentAtRef.current = now;
-      postToParent({
-        type: 'APP_FOCUS',
-        appId,
-      });
+      postToParent(createAppFocusMessage({ appId }));
     };
 
     window.addEventListener('message', handleMessage);
@@ -541,11 +486,12 @@ export function useOsBridge(
     }
 
     if (hostOriginRef.current) {
-      const readyResult = postToParent({
-        type: 'APP_READY',
-        appId,
-        version: BRIDGE_APP_VERSION,
-      });
+      const readyResult = postToParent(
+        createAppReadyMessage({
+          appId,
+          appVersion: APP_VERSION,
+        }),
+      );
       readySentRef.current = readyResult.ok;
 
       if (!readyResult.ok) {
@@ -561,12 +507,14 @@ export function useOsBridge(
     return () => {
       cancelled = true;
       clearHandshakeTimer();
+      clearPatchAckTimer();
       window.removeEventListener('message', handleMessage);
       window.removeEventListener('pointerdown', handlePointerDown);
     };
   }, [
     appId,
     clearHandshakeTimer,
+    clearPatchAckTimer,
     directBridge,
     handshakeAttempt,
     handshakeTimeoutMs,
@@ -575,45 +523,102 @@ export function useOsBridge(
   ]);
 
   const sendPatch = useCallback(
-    (patch: DeepPartial<SiteProject>): boolean => {
-      if (!isPlainObject(patch) || hasForbiddenKeys(patch)) {
+    (patch: MapLabPatch): boolean => {
+      const patchCheck = validateProjectPatchV2(patch, {
+        writerId: APP_ID,
+        strict: true,
+      });
+      if (!patchCheck.ok) {
         setErrorMessage(
-          'Rejected invalid or unsafe SiteProject patch before transmission.',
+          'Rejected invalid or unauthorised Map Lab project patch before transmission.',
         );
         return false;
       }
+      const cleanPatch = patchCheck.value as MapLabPatch;
 
-      // Never emit PROJECT_PATCH (terrain or anything else) computed from state-capital fallback coordinates.
-      if (hasFallbackCoordinatesRef.current) {
+      // Constrained fallback-coordinates guard (DA-12 / DA-19 Decision 2):
+      // While site.coordinates is null, NEVER send environment, terrain, or fallback-derived data.
+      // Allow ONLY a site-only patch carrying real Australian coordinates; environment and terrain
+      // remain blocked until the desktop acknowledges that site patch via OS_PROJECT_SYNC.
+      if (hasFallbackCoordinatesRef.current && !isSiteLocationUnlockPatch(cleanPatch)) {
         setErrorMessage(
           'Set the site location first before syncing changes to the project.',
         );
         return false;
       }
 
-      setProject((prev) => (prev ? mergeSiteProject(prev, patch) : prev));
-
       if (!isEmbedded) {
+        setProject((prev) => {
+          if (!prev) return prev;
+          const applied = applyProjectPatch(prev, cleanPatch, APP_ID);
+          if (!applied.ok) return prev;
+          osRevisionRef.current = applied.revision;
+          setRevision(applied.revision);
+          const nextFallback = applied.project.site.coordinates === null;
+          hasFallbackCoordinatesRef.current = nextFallback;
+          setHasFallbackCoordinates(nextFallback);
+          return applied.project;
+        });
         setLastSyncSource('standalone');
         return false;
       }
 
-      const result = postToParent({
-        type: 'PROJECT_PATCH',
-        patch,
-        sourceAppId: appId,
-      });
+      // Single-flight idempotency guard: prevent duplicate rapid submissions while awaiting ack.
+      if (pendingPatchRef.current !== null) {
+        return false;
+      }
 
+      const projectId = osProjectIdRef.current;
+      if (!projectId) {
+        setErrorMessage(
+          'Cannot sync to Lab Computer before a project has been initialised.',
+        );
+        return false;
+      }
+
+      const message = buildMapLabPatchMessage({
+        projectId,
+        patch: cleanPatch,
+        ...(osRevisionRef.current !== null ? { baseRevision: osRevisionRef.current } : {}),
+      });
+      if (!message) {
+        setErrorMessage(
+          'Rejected invalid Map Lab protocol 2.0 patch envelope before transmission.',
+        );
+        return false;
+      }
+
+      const result = postToParent(message);
       if (!result.ok) {
         setErrorMessage(result.error);
         return false;
       }
 
-      setLastSyncSource(appId);
+      // Authoritative revision tracking: never optimistically mutate project/revision here.
+      pendingPatchRef.current = { projectId, patch: cleanPatch };
+      staleRetryCountRef.current = 0;
+      setIsPatchInFlight(true);
+      setLastPatchRejection(null);
       setErrorMessage(null);
+
+      clearPatchAckTimer();
+      if (patchAckTimeoutMs > 0 && typeof window !== 'undefined') {
+        patchAckTimerRef.current = window.setTimeout(() => {
+          patchAckTimerRef.current = null;
+          if (pendingPatchRef.current !== null) {
+            pendingPatchRef.current = null;
+            staleRetryCountRef.current = 0;
+            setIsPatchInFlight(false);
+            setErrorMessage(
+              'Lab Computer did not confirm the project update in time. Your local work is intact — try sending again.',
+            );
+          }
+        }, patchAckTimeoutMs);
+      }
+
       return true;
     },
-    [appId, isEmbedded, postToParent],
+    [clearPatchAckTimer, isEmbedded, patchAckTimeoutMs, postToParent],
   );
 
   const notify = useCallback(
@@ -621,13 +626,12 @@ export function useOsBridge(
       const trimmedTitle = title.trim();
       if (!trimmedTitle || !isEmbedded) return;
 
-      const result = postToParent({
-        type: 'NOTIFY',
+      const wireMsg = createNotifyMessage({
         level,
-        title: trimmedTitle,
-        ...(message !== undefined ? { message } : {}),
+        title: trimmedTitle.slice(0, 120),
+        ...(message !== undefined ? { message: message.slice(0, 400) } : {}),
       });
-
+      const result = postToParent(wireMsg);
       if (!result.ok) {
         setErrorMessage(result.error);
       }
@@ -636,38 +640,48 @@ export function useOsBridge(
   );
 
   const openApp = useCallback(
-    (targetAppId: AppId, payload?: Record<string, unknown>): void => {
+    (
+      targetAppId: string,
+      context?: Record<string, string | number | boolean | null>,
+    ): void => {
       if (!isEmbedded) return;
-      if (
-        payload !== undefined &&
-        (!isPlainObject(payload) || hasForbiddenKeys(payload))
-      ) {
+      const canonical = resolveCanonicalAppId(targetAppId, { allowAliases: true });
+      if (!canonical || canonical === 'lab-os') {
         setErrorMessage(
-          'Rejected unsafe payload when requesting OPEN_APP across bridge.',
+          `Unsupported target app "${targetAppId}" for Lab Computer OPEN_APP request.`,
         );
         return;
       }
 
-      const result = postToParent({
-        type: 'OPEN_APP',
-        appId: targetAppId,
-        ...(payload !== undefined ? { payload } : {}),
-      });
+      const result = postToParent(
+        createOpenAppMessage({
+          targetAppId: canonical as OpenAppTargetId,
+          sourceAppId: appId,
+          ...(context && Object.keys(context).length > 0 ? { context } : {}),
+        }),
+      );
 
       if (!result.ok) {
         setErrorMessage(result.error);
       }
     },
-    [isEmbedded, postToParent],
+    [appId, isEmbedded, postToParent],
   );
 
   const retryHandshake = useCallback(() => {
     clearHandshakeTimer();
+    clearPatchAckTimer();
+    pendingPatchRef.current = null;
+    staleRetryCountRef.current = 0;
+    setIsPatchInFlight(false);
 
     if (!isEmbedded) {
       hasFallbackCoordinatesRef.current = false;
+      osProjectIdRef.current = DEFAULT_PROJECT.identity.id;
+      osRevisionRef.current = DEFAULT_PROJECT.identity.revision;
       setHasFallbackCoordinates(false);
-      setProject((prev) => prev ?? cloneSiteProject(DEFAULT_PROJECT));
+      setRevision(DEFAULT_PROJECT.identity.revision);
+      setProject((prev) => prev ?? cloneProjectV2(DEFAULT_PROJECT));
       setStatus('standalone');
       setErrorMessage(null);
       setRenderActive(true);
@@ -678,22 +692,26 @@ export function useOsBridge(
     setStatus('loading');
     setErrorMessage(null);
     setHandshakeAttempt((attempt) => attempt + 1);
-  }, [clearHandshakeTimer, isEmbedded]);
+  }, [clearHandshakeTimer, clearPatchAckTimer, isEmbedded]);
 
   const applyLocalProject = useCallback(
-    (nextProject: SiteProject) => {
-      const normalized = normalizeIncomingSiteProjectWithMeta(nextProject);
-      if (!normalized) {
+    (nextProject: ProjectV2) => {
+      const checked = validateProjectV2(nextProject, { strict: true });
+      if (!checked.ok) {
         setErrorMessage(
-          'Cannot apply malformed or unsafe SiteProject locally.',
+          'Cannot apply malformed or unsafe Schema v2 project locally.',
         );
         return;
       }
 
       clearHandshakeTimer();
-      hasFallbackCoordinatesRef.current = normalized.hasFallbackCoordinates;
-      setHasFallbackCoordinates(normalized.hasFallbackCoordinates);
-      setProject(normalized.project);
+      const fallbackCoords = checked.value.site.coordinates === null;
+      osProjectIdRef.current = checked.value.identity.id;
+      osRevisionRef.current = checked.value.identity.revision;
+      hasFallbackCoordinatesRef.current = fallbackCoords;
+      setHasFallbackCoordinates(fallbackCoords);
+      setRevision(checked.value.identity.revision);
+      setProject(checked.value);
       setLastSyncSource('local');
       setErrorMessage(null);
       setStatus((prev) =>
@@ -715,7 +733,12 @@ export function useOsBridge(
       renderActive: directBridge.renderActive,
       lastSyncSource: directBridge.lastSyncSource,
       isEmbedded: true,
-      hasFallbackCoordinates: false,
+      hasFallbackCoordinates: directBridge.project.site.coordinates === null,
+      revision: directBridge.project.identity.revision,
+      isPatchInFlight: false,
+      commitAckSeq: 0,
+      externalSyncSeq: 0,
+      lastPatchRejection: null,
       sendPatch: directBridge.sendPatch,
       notify: directBridge.notify,
       openApp: directBridge.openApp,
@@ -732,6 +755,11 @@ export function useOsBridge(
     lastSyncSource,
     isEmbedded,
     hasFallbackCoordinates,
+    revision,
+    isPatchInFlight,
+    commitAckSeq,
+    externalSyncSeq,
+    lastPatchRejection,
     sendPatch,
     notify,
     openApp,

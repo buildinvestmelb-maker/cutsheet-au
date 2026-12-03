@@ -9,6 +9,7 @@ export interface AuSearchHit {
   primary: string;
   secondary: string;
   stateCode: string | null;
+  lga?: string | null;
   kind: string;
   lng: number;
   lat: number;
@@ -62,6 +63,7 @@ export function parseCoordinateQuery(raw: string): AuSearchHit | null {
     primary: `${lat.toFixed(5)}, ${lng.toFixed(5)}`,
     secondary: 'Direct WGS84 Coordinates',
     stateCode: null,
+    lga: null,
     kind: 'coords',
     lng,
     lat,
@@ -84,9 +86,66 @@ interface NominatimItem {
     town?: string;
     city?: string;
     municipality?: string;
+    county?: string;
     state?: string;
     postcode?: string;
   };
+}
+
+function buildFallbackQueries(trimmed: string): string[] {
+  const candidates: string[] = [];
+  const pushUnique = (q: string) => {
+    const clean = q.replace(/\s+/g, ' ').trim();
+    if (clean && !candidates.includes(clean)) {
+      candidates.push(clean);
+    }
+  };
+
+  pushUnique(/^\d{4}$/.test(trimmed) ? `${trimmed}, Australia` : trimmed);
+
+  // Australian lot/estate addresses (e.g. "Lot 4218, Woodlea Estate, Aintree VIC 3336")
+  // often do not exist verbatim in OSM Nominatim: progressively trim leading comma segments.
+  const segments = trimmed
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  for (let i = 1; i < segments.length && candidates.length < 3; i += 1) {
+    pushUnique(segments.slice(i).join(', '));
+  }
+
+  return candidates;
+}
+
+const NOMINATIM_TIMEOUT_MS = 10_000;
+
+async function queryNominatim(q: string, signal?: AbortSignal): Promise<NominatimItem[]> {
+  const url =
+    `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&countrycodes=au&limit=6&q=` +
+    encodeURIComponent(q);
+
+  const controller = new AbortController();
+  const timer =
+    typeof window !== 'undefined'
+      ? window.setTimeout(() => controller.abort(), NOMINATIM_TIMEOUT_MS)
+      : setTimeout(() => controller.abort(), NOMINATIM_TIMEOUT_MS);
+  const onExternalAbort = () => controller.abort();
+  signal?.addEventListener('abort', onExternalAbort, { once: true });
+
+  try {
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: { Accept: 'application/json' },
+    });
+    if (!res.ok) throw new Error(`Nominatim HTTP ${res.status}`);
+    return (await res.json()) as NominatimItem[];
+  } finally {
+    if (typeof window !== 'undefined') {
+      window.clearTimeout(timer);
+    } else {
+      clearTimeout(timer);
+    }
+    signal?.removeEventListener('abort', onExternalAbort);
+  }
 }
 
 /**
@@ -103,23 +162,18 @@ export async function searchAustraliaOnSubmit(
   const coordHit = parseCoordinateQuery(trimmed);
   if (coordHit) return [coordHit];
 
-  const q = /^\d{4}$/.test(trimmed) ? `${trimmed}, Australia` : trimmed;
-  const url =
-    `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&countrycodes=au&limit=6&q=` +
-    encodeURIComponent(q);
-
-  const res = await fetch(url, {
-    signal,
-    headers: { Accept: 'application/json' },
-  });
-  if (!res.ok) throw new Error(`Nominatim HTTP ${res.status}`);
-  const items = (await res.json()) as NominatimItem[];
+  let items: NominatimItem[] = [];
+  for (const candidate of buildFallbackQueries(trimmed)) {
+    items = await queryNominatim(candidate, signal);
+    if (items.length > 0) break;
+  }
 
   return items.map((item) => {
     const lng = Number(item.lon);
     const lat = Number(item.lat);
     const addr = item.address ?? {};
     const stateCode = toStateCode(addr.state);
+    const lga = addr.municipality || addr.county || null;
     const parts = item.display_name.split(',').map((s) => s.trim());
 
     const streetLine =
@@ -167,6 +221,7 @@ export async function searchAustraliaOnSubmit(
       primary,
       secondary,
       stateCode,
+      lga,
       kind: item.addresstype || item.type || 'place',
       lng,
       lat,

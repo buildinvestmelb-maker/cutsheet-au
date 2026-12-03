@@ -1,0 +1,62 @@
+{
+  "name": "@development-awareness/lab-contract",
+  "version": "2.0.0",
+  "description": "Shared Schema v2, versioned bridge messages, ownership rules and golden projects for Development Awareness Lab applications.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "main": "./src/index.js",
+  "types": "./types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./types/index.d.ts",
+      "import": "./src/index.js"
+    },
+    "./constants": {
+      "types": "./types/constants.d.ts",
+      "import": "./src/constants.js"
+    },
+    "./geo": {
+      "types": "./types/geo.d.ts",
+      "import": "./src/geo.js"
+    },
+    "./schema": {
+      "types": "./types/schema.d.ts",
+      "import": "./src/schema.js"
+    },
+    "./ownership": {
+      "types": "./types/ownership.d.ts",
+      "import": "./src/ownership.js"
+    },
+    "./messages": {
+      "types": "./types/messages.d.ts",
+      "import": "./src/messages.js"
+    },
+    "./compat": {
+      "types": "./types/compat.d.ts",
+      "import": "./src/compat.js"
+    },
+    "./golden": {
+      "types": "./types/golden.d.ts",
+      "import": "./src/golden.js"
+    },
+    "./golden/woodlea-lot-4218.v2.json": "./golden/woodlea-lot-4218.v2.json",
+    "./golden/bayside-midrise.v2.json": "./golden/bayside-midrise.v2.json",
+    "./manifest.sha256.json": "./manifest.sha256.json"
+  },
+  "files": [
+    "README.md",
+    "manifest.sha256.json",
+    "golden/",
+    "scripts/verify-manifest.mjs",
+    "src/",
+    "types/"
+  ],
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "manifest:write": "node scripts/verify-manifest.mjs --write",
+    "manifest:check": "node scripts/verify-manifest.mjs --check"
+  }
+}
