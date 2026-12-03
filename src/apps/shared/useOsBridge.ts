@@ -7,8 +7,19 @@ import {
   useState,
 } from 'react';
 import {
+  APP_FOCUS_THROTTLE_MS,
+  createWindowRateLimiter,
+  isAllowedHostOrigin,
+  logBridgeDrop,
+  resolveInitialHostOrigin,
+  setVerifiedHostOrigin,
+  validateInboundHostMessage,
+} from '../../bridge/originGuard';
+import {
+  getMga2020FromLng,
   isForbiddenObjectKey,
   mergeSiteProject,
+  type AustralianState,
   type ChildToHostMessage,
   type DeepPartial,
   type HostToChildMessage,
@@ -59,6 +70,33 @@ export interface UseOsBridgeOptions {
 
 const DEFAULT_HANDSHAKE_TIMEOUT_MS = 4000;
 const BRIDGE_APP_VERSION = '3.0.0';
+export const BRIDGE_PROTOCOL_VERSION = '1.0';
+const PROTOCOL_V1_RE = /^1\.(0|[1-9]\d*)$/;
+
+/**
+ * Capital city fallback coordinates matching AU_STATE_SPATIAL_REGISTRY for all 8
+ * Australian states and territories. Used when a desktop project (such as the
+ * default Bayside preset) omits site coordinates on the 1.x wire shape.
+ */
+const STATE_CAPITAL_COORDS: Readonly<
+  Record<AustralianState, { lat: number; lng: number }>
+> = {
+  NSW: { lat: -33.8688, lng: 151.2093 },
+  VIC: { lat: -37.8136, lng: 144.9631 },
+  QLD: { lat: -27.4698, lng: 153.0251 },
+  WA: { lat: -31.9505, lng: 115.8605 },
+  SA: { lat: -34.9285, lng: 138.6007 },
+  TAS: { lat: -42.8821, lng: 147.3272 },
+  ACT: { lat: -35.2809, lng: 149.13 },
+  NT: { lat: -12.4634, lng: 130.8456 },
+};
+
+function isAustralianState(value: unknown): value is AustralianState {
+  return (
+    typeof value === 'string' &&
+    Object.prototype.hasOwnProperty.call(STATE_CAPITAL_COORDS, value)
+  );
+}
 
 function detectIsEmbedded(): boolean {
   if (typeof window === 'undefined') return false;
@@ -101,45 +139,134 @@ function hasForbiddenKeys(
   return false;
 }
 
-function isValidIncomingSiteProject(value: unknown): value is SiteProject {
+/**
+ * Validates and normalises an incoming 1.x SiteProject payload from devaware-os.
+ * Rejects prototype pollution, missing identity/state, non-plain geometry, or
+ * invalid numeric coordinates. When a desktop project omits coordinates or MGA2020
+ * metadata (such as the default Bayside preset), falls back deterministically to
+ * the state's capital coordinates and MGA2020 zone.
+ */
+export function normalizeIncomingSiteProject(
+  value: unknown,
+): SiteProject | null {
   if (!isPlainObject(value) || hasForbiddenKeys(value)) {
-    return false;
+    return null;
   }
 
-  if (
-    typeof value.projectId !== 'string' ||
-    value.projectId.trim().length === 0 ||
-    typeof value.name !== 'string' ||
-    value.name.trim().length === 0
-  ) {
-    return false;
+  const rawProjectId =
+    typeof value.projectId === 'string' && value.projectId.trim().length > 0
+      ? value.projectId.trim()
+      : typeof value.id === 'string' && value.id.trim().length > 0
+        ? value.id.trim()
+        : '';
+
+  const rawName =
+    typeof value.name === 'string' && value.name.trim().length > 0
+      ? value.name.trim()
+      : '';
+
+  if (!rawProjectId || !rawName) {
+    return null;
   }
 
   if (!isPlainObject(value.location)) {
-    return false;
+    return null;
   }
 
   const loc = value.location;
+  if (!isAustralianState(loc.state)) {
+    return null;
+  }
+  const state: AustralianState = loc.state;
+
+  const hasLat = loc.lat !== undefined && loc.lat !== null;
+  const hasLng = loc.lng !== undefined && loc.lng !== null;
+  if (hasLat !== hasLng) {
+    return null;
+  }
+
+  let lat: number;
+  let lng: number;
+  if (hasLat && hasLng) {
+    if (
+      typeof loc.lat !== 'number' ||
+      !Number.isFinite(loc.lat) ||
+      loc.lat < -90 ||
+      loc.lat > 90 ||
+      typeof loc.lng !== 'number' ||
+      !Number.isFinite(loc.lng) ||
+      loc.lng < -180 ||
+      loc.lng > 180
+    ) {
+      return null;
+    }
+    lat = loc.lat;
+    lng = loc.lng;
+  } else {
+    const fallback = STATE_CAPITAL_COORDS[state];
+    lat = fallback.lat;
+    lng = fallback.lng;
+  }
+
+  const computedMga = getMga2020FromLng(lng);
+  const hasMgaZone = loc.mgaZone !== undefined && loc.mgaZone !== null;
+  let mgaZone: number;
+  if (hasMgaZone) {
+    if (
+      typeof loc.mgaZone !== 'number' ||
+      !Number.isFinite(loc.mgaZone) ||
+      !Number.isInteger(loc.mgaZone) ||
+      loc.mgaZone < 49 ||
+      loc.mgaZone > 56
+    ) {
+      return null;
+    }
+    mgaZone = loc.mgaZone;
+  } else {
+    mgaZone = computedMga.mgaZone;
+  }
+
+  const hasMgaEpsg = loc.mgaEpsg !== undefined && loc.mgaEpsg !== null;
+  let mgaEpsg: string;
+  if (hasMgaEpsg) {
+    if (typeof loc.mgaEpsg !== 'string' || loc.mgaEpsg.trim().length === 0) {
+      return null;
+    }
+    mgaEpsg = loc.mgaEpsg.trim();
+  } else {
+    mgaEpsg = `EPSG:${7800 + mgaZone}`;
+  }
+
   if (
-    typeof loc.state !== 'string' ||
-    loc.state.trim().length === 0 ||
-    typeof loc.lat !== 'number' ||
-    !Number.isFinite(loc.lat) ||
-    typeof loc.lng !== 'number' ||
-    !Number.isFinite(loc.lng) ||
-    typeof loc.mgaZone !== 'number' ||
-    !Number.isFinite(loc.mgaZone) ||
-    typeof loc.mgaEpsg !== 'string' ||
-    loc.mgaEpsg.trim().length === 0
+    value.geometry !== undefined &&
+    value.geometry !== null &&
+    !isPlainObject(value.geometry)
   ) {
-    return false;
+    return null;
   }
 
-  if (value.geometry !== undefined && !isPlainObject(value.geometry)) {
-    return false;
+  const updatedAt =
+    typeof value.updatedAt === 'string' && value.updatedAt.trim().length > 0
+      ? value.updatedAt.trim()
+      : new Date().toISOString();
+
+  const cloned = JSON.parse(JSON.stringify(value)) as SiteProject;
+  cloned.projectId = rawProjectId;
+  cloned.name = rawName;
+  cloned.updatedAt = updatedAt;
+  cloned.location = {
+    ...cloned.location,
+    state,
+    lat,
+    lng,
+    mgaZone,
+    mgaEpsg,
+  };
+  if (!cloned.geometry || typeof cloned.geometry !== 'object') {
+    cloned.geometry = {};
   }
 
-  return true;
+  return cloned;
 }
 
 function cloneSiteProject(project: SiteProject): SiteProject {
@@ -150,25 +277,38 @@ function cloneSiteProject(project: SiteProject): SiteProject {
   return cloned;
 }
 
-function isHostToChildMessage(data: unknown): data is HostToChildMessage {
+export function isHostToChildMessage(
+  data: unknown,
+): data is HostToChildMessage {
   if (!isPlainObject(data) || typeof data.type !== 'string') {
     return false;
   }
-  return (
-    data.type === 'OS_INIT' ||
-    data.type === 'OS_PROJECT_SYNC' ||
-    data.type === 'OS_RENDER_STATE'
-  );
+  if (
+    data.type !== 'OS_INIT' &&
+    data.type !== 'OS_PROJECT_SYNC' &&
+    data.type !== 'OS_RENDER_STATE'
+  ) {
+    return false;
+  }
+  if (data.protocolVersion !== undefined) {
+    if (
+      typeof data.protocolVersion !== 'string' ||
+      !PROTOCOL_V1_RE.test(data.protocolVersion)
+    ) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /**
- * Shared typed @devaware/os-bridge React hook for all 4 Vite MPA micro-apps
- * (feaso-os, cutsheet-au, formgen-au, enviro-sim-au).
+ * Shared typed @devaware/os-bridge (1.x protocol) React hook for CutSheet.lab.
  *
- * Strictly enforces same-origin & parent-source checks on incoming messages,
- * posts exclusively to window.location.origin, manages the 4000ms OS_INIT
- * handshake lifecycle, handles standalone preview fallback, and forwards
- * OS_RENDER_STATE active/paused transitions.
+ * Enforces the DA-11 exact desktop origin allowlist (`https://www.developmentawareness.com`,
+ * `https://developmentawareness.com`, plus test-only `VITE_BRIDGE_EXTRA_ORIGINS` ignored in
+ * Vercel production), `event.source === window.parent`, 64 KiB cap, and 30 msg/s rate limit.
+ * Posts exclusively to the verified desktop origin, handles referrer-stripped / Firefox
+ * handshakes via the desktop's proactive `OS_INIT`, and preserves standalone mode.
  */
 export function useOsBridge(
   appId: AppId,
@@ -194,6 +334,9 @@ export function useOsBridge(
   const [handshakeAttempt, setHandshakeAttempt] = useState<number>(0);
 
   const timeoutRef = useRef<number | null>(null);
+  const hostOriginRef = useRef<string | null>(null);
+  const readySentRef = useRef<boolean>(false);
+  const lastFocusSentAtRef = useRef<number>(0);
 
   const clearHandshakeTimer = useCallback(() => {
     if (timeoutRef.current !== null && typeof window !== 'undefined') {
@@ -213,17 +356,22 @@ export function useOsBridge(
         };
       }
 
-      const targetOrigin = window.location.origin;
-      if (!targetOrigin || targetOrigin === 'null') {
+      const targetOrigin = hostOriginRef.current;
+      if (!targetOrigin || !isAllowedHostOrigin(targetOrigin)) {
         return {
           ok: false,
           error:
-            'Cannot communicate with devaware-os from an opaque (null) origin.',
+            'Cannot communicate with devaware-os until an allowlisted desktop origin is verified.',
         };
       }
 
+      const wireMessage: ChildToHostMessage = {
+        protocolVersion: BRIDGE_PROTOCOL_VERSION,
+        ...message,
+      };
+
       try {
-        window.parent.postMessage(message, targetOrigin);
+        window.parent.postMessage(wireMessage, targetOrigin);
         return { ok: true };
       } catch (err) {
         const detail =
@@ -246,31 +394,60 @@ export function useOsBridge(
 
     let cancelled = false;
 
+    const initialOrigin = resolveInitialHostOrigin();
+    if (initialOrigin) {
+      hostOriginRef.current = initialOrigin;
+      setVerifiedHostOrigin(initialOrigin);
+    } else if (
+      hostOriginRef.current &&
+      isAllowedHostOrigin(hostOriginRef.current)
+    ) {
+      setVerifiedHostOrigin(hostOriginRef.current);
+    } else {
+      hostOriginRef.current = null;
+    }
+    readySentRef.current = false;
+
+    const rateLimiter = createWindowRateLimiter();
+
     const handleMessage = (event: MessageEvent) => {
-      if (
-        event.origin !== window.location.origin ||
-        event.source !== window.parent
-      ) {
+      const verdict = validateInboundHostMessage({ event, rateLimiter });
+      if (!verdict.ok) {
+        if (!verdict.silent) {
+          logBridgeDrop(verdict.reason, verdict.detail);
+        }
         return;
       }
 
-      if (!isHostToChildMessage(event.data)) {
+      if (!isHostToChildMessage(verdict.data)) {
         return;
       }
 
-      const msg = event.data;
+      hostOriginRef.current = verdict.origin;
+      setVerifiedHostOrigin(verdict.origin);
+
+      const msg = verdict.data;
 
       switch (msg.type) {
         case 'OS_INIT': {
           clearHandshakeTimer();
-          if (!isValidIncomingSiteProject(msg.project)) {
+          if (!readySentRef.current) {
+            const replyResult = postToParent({
+              type: 'APP_READY',
+              appId,
+              version: BRIDGE_APP_VERSION,
+            });
+            readySentRef.current = replyResult.ok;
+          }
+          const normalized = normalizeIncomingSiteProject(msg.project);
+          if (!normalized) {
             setStatus('error');
             setErrorMessage(
               'Received a malformed or unsafe SiteProject payload from devaware-os during OS_INIT.',
             );
             return;
           }
-          setProject(cloneSiteProject(msg.project));
+          setProject(normalized);
           setRenderActive(msg.active !== false);
           setLastSyncSource('OS_INIT');
           setErrorMessage(null);
@@ -280,7 +457,8 @@ export function useOsBridge(
 
         case 'OS_PROJECT_SYNC': {
           clearHandshakeTimer();
-          if (!isValidIncomingSiteProject(msg.project)) {
+          const normalized = normalizeIncomingSiteProject(msg.project);
+          if (!normalized) {
             setStatus('error');
             setErrorMessage(
               'Received a malformed or unsafe SiteProject payload during OS_PROJECT_SYNC.',
@@ -292,7 +470,7 @@ export function useOsBridge(
             msg.sourceAppId.trim().length > 0
               ? msg.sourceAppId.trim()
               : 'OS_PROJECT_SYNC';
-          setProject(cloneSiteProject(msg.project));
+          setProject(normalized);
           setLastSyncSource(source);
           setErrorMessage(null);
           setStatus('ready');
@@ -306,18 +484,26 @@ export function useOsBridge(
       }
     };
 
-    const handleMouseDown = () => {
-      const result = postToParent({
+    const handlePointerDown = () => {
+      const targetOrigin = hostOriginRef.current;
+      if (!targetOrigin || !isAllowedHostOrigin(targetOrigin)) {
+        return;
+      }
+      const now = Date.now();
+      if (now - lastFocusSentAtRef.current < APP_FOCUS_THROTTLE_MS) {
+        return;
+      }
+      lastFocusSentAtRef.current = now;
+      postToParent({
         type: 'APP_FOCUS',
         appId,
       });
-      if (!result.ok) {
-        setErrorMessage(result.error);
-      }
     };
 
     window.addEventListener('message', handleMessage);
-    window.addEventListener('mousedown', handleMouseDown);
+    window.addEventListener('pointerdown', handlePointerDown, {
+      passive: true,
+    });
 
     clearHandshakeTimer();
     if (handshakeTimeoutMs > 0) {
@@ -332,26 +518,29 @@ export function useOsBridge(
       }, handshakeTimeoutMs);
     }
 
-    const readyResult = postToParent({
-      type: 'APP_READY',
-      appId,
-      version: BRIDGE_APP_VERSION,
-    });
-
-    if (!readyResult.ok) {
-      clearHandshakeTimer();
-      queueMicrotask(() => {
-        if (cancelled) return;
-        setStatus('error');
-        setErrorMessage(readyResult.error);
+    if (hostOriginRef.current) {
+      const readyResult = postToParent({
+        type: 'APP_READY',
+        appId,
+        version: BRIDGE_APP_VERSION,
       });
+      readySentRef.current = readyResult.ok;
+
+      if (!readyResult.ok) {
+        clearHandshakeTimer();
+        queueMicrotask(() => {
+          if (cancelled) return;
+          setStatus('error');
+          setErrorMessage(readyResult.error);
+        });
+      }
     }
 
     return () => {
       cancelled = true;
       clearHandshakeTimer();
       window.removeEventListener('message', handleMessage);
-      window.removeEventListener('mousedown', handleMouseDown);
+      window.removeEventListener('pointerdown', handlePointerDown);
     };
   }, [
     appId,
@@ -461,7 +650,8 @@ export function useOsBridge(
 
   const applyLocalProject = useCallback(
     (nextProject: SiteProject) => {
-      if (!isValidIncomingSiteProject(nextProject)) {
+      const normalized = normalizeIncomingSiteProject(nextProject);
+      if (!normalized) {
         setErrorMessage(
           'Cannot apply malformed or unsafe SiteProject locally.',
         );
@@ -469,7 +659,7 @@ export function useOsBridge(
       }
 
       clearHandshakeTimer();
-      setProject(cloneSiteProject(nextProject));
+      setProject(normalized);
       setLastSyncSource('local');
       setErrorMessage(null);
       setStatus((prev) =>
