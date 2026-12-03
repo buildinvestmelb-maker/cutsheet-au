@@ -201,25 +201,30 @@ export type ToastLevel = 'info' | 'success' | 'warning' | 'error';
 
 export type ChildToHostMessage =
   | {
+      protocolVersion?: string;
       type: 'APP_READY';
       appId?: string;
       version?: string;
     }
   | {
+      protocolVersion?: string;
       type: 'APP_FOCUS';
       appId?: string;
     }
   | {
+      protocolVersion?: string;
       type: 'OPEN_APP';
       appId: string;
       payload?: Record<string, unknown>;
     }
   | {
+      protocolVersion?: string;
       type: 'PROJECT_PATCH';
       patch: DeepPartial<SiteProject>;
       sourceAppId?: string;
     }
   | {
+      protocolVersion?: string;
       type: 'NOTIFY';
       level?: ToastLevel;
       title: string;
@@ -228,8 +233,9 @@ export type ChildToHostMessage =
 
 export type HostToChildMessage =
   | {
+      protocolVersion?: string;
       type: 'OS_INIT';
-      theme: 'dark';
+      theme?: 'dark' | 'light';
       project: SiteProject;
       active: boolean;
       appId: string;
@@ -237,12 +243,14 @@ export type HostToChildMessage =
       payload?: Record<string, unknown>;
     }
   | {
+      protocolVersion?: string;
       type: 'OS_PROJECT_SYNC';
       project: SiteProject;
       sourceAppId?: string;
       updatedAt: string;
     }
   | {
+      protocolVersion?: string;
       type: 'OS_RENDER_STATE';
       active: boolean;
       reason?: 'focus' | 'blur' | 'minimize' | 'restore' | 'init';

@@ -557,6 +557,7 @@ interface CutSheetWorkbenchProps {
   baselineSyntheticDem: ElevationGrid;
   renderActive: boolean;
   isStandalone: boolean;
+  hasFallbackCoordinates: boolean;
   sendPatch: ReturnType<typeof useOsBridge>['sendPatch'];
   notify: ReturnType<typeof useOsBridge>['notify'];
   openApp: ReturnType<typeof useOsBridge>['openApp'];
@@ -568,6 +569,7 @@ function CutSheetWorkbench({
   baselineSyntheticDem,
   renderActive,
   isStandalone,
+  hasFallbackCoordinates,
   sendPatch,
   notify,
   openApp,
@@ -832,6 +834,10 @@ function CutSheetWorkbench({
     'Ready to emit PROJECT_PATCH → Feaso OS',
   );
   const [syncOk, setSyncOk] = useState<boolean>(false);
+  const displayedSyncMessage = hasFallbackCoordinates
+    ? 'Set the site location first.'
+    : syncMessage;
+  const displayedSyncOk = !hasFallbackCoordinates && syncOk;
   const [exportFeedback, setExportFeedback] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
 
@@ -1861,6 +1867,11 @@ function CutSheetWorkbench({
 
   const handleSendEarthworks = () => {
     if (validationError) return;
+    if (hasFallbackCoordinates) {
+      setSyncOk(false);
+      setSyncMessage('Set the site location first.');
+      return;
+    }
     const payload = buildEarthworksPatchPayload(effectiveResult, activeDemGrid);
     const sent = sendPatch({ earthworks: payload });
     const dirLabel =
@@ -3980,7 +3991,7 @@ function CutSheetWorkbench({
                     <button
                       id="send-earthworks-btn"
                       type="button"
-                      disabled={Boolean(validationError)}
+                      disabled={Boolean(validationError) || hasFallbackCoordinates}
                       onClick={handleSendEarthworks}
                       className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[#3daee9]/80 bg-gradient-to-b from-[#3daee9] to-[#238bc2] px-3 py-2 text-xs font-bold text-slate-950 shadow-md transition-all hover:brightness-110 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45"
                     >
@@ -3992,10 +4003,10 @@ function CutSheetWorkbench({
                       <span
                         id="sync-status"
                         className={`font-mono-tech truncate ${
-                          syncOk ? 'text-emerald-300' : 'text-slate-400'
+                          displayedSyncOk ? 'text-emerald-300' : 'text-slate-400'
                         }`}
                       >
-                        {syncMessage}
+                        {displayedSyncMessage}
                       </span>
                       <button
                         id="open-feaso-btn"
@@ -4203,6 +4214,7 @@ export function CutSheetApp() {
     status,
     errorMessage,
     renderActive,
+    hasFallbackCoordinates,
     sendPatch,
     notify,
     openApp,
@@ -4227,7 +4239,14 @@ export function CutSheetApp() {
       : 40_000;
 
   const handleInitBaseline = () => {
-    if (!project || !baselineSyntheticDem || !effectiveBoundary) return;
+    if (
+      !project ||
+      !baselineSyntheticDem ||
+      !effectiveBoundary ||
+      hasFallbackCoordinates
+    ) {
+      return;
+    }
     const state = project.location.state;
     const defaultSoil = STATE_DEFAULT_SOIL[state] ?? 'clay';
     const opt = optimizeZeroBalanceFfl(
@@ -4254,12 +4273,14 @@ export function CutSheetApp() {
       },
     );
     const payload = buildEarthworksPatchPayload(baseline, baselineSyntheticDem);
-    sendPatch({ earthworks: payload });
-    notify(
-      'Australian Earthworks Baseline Initialised',
-      `${project.name} calibrated to FFL ${opt.optimalFflAHD.toFixed(2)} m AHD`,
-      'success',
-    );
+    const sent = sendPatch({ earthworks: payload });
+    if (sent || status === 'standalone') {
+      notify(
+        'Australian Earthworks Baseline Initialised',
+        `${project.name} calibrated to FFL ${opt.optimalFflAHD.toFixed(2)} m AHD`,
+        'success',
+      );
+    }
   };
 
   return (
@@ -4270,14 +4291,20 @@ export function CutSheetApp() {
       errorMessage={errorMessage}
       onRetryHandshake={retryHandshake}
       isSliceEmpty={isSliceEmpty}
-      emptyTitle="No Civil Earthworks Model Initialised"
+      emptyTitle={
+        hasFallbackCoordinates
+          ? 'Set the site location first'
+          : 'No Civil Earthworks Model Initialised'
+      }
       emptyDescription={
         project
-          ? `${project.name} (${project.location.state} • ${formatNum(grossAreaSqm)} m²) does not yet contain cut/fill volumes or an Australian Height Datum (AHD) finished floor level. Initialise a terrain & hydrology baseline to begin grading.`
+          ? hasFallbackCoordinates
+            ? `Set the site location first. ${project.name} (${project.location.state}) does not have real site coordinates yet, so CutSheet.lab cannot calculate or sync a terrain baseline until the site location is set.`
+            : `${project.name} (${project.location.state} • ${formatNum(grossAreaSqm)} m²) does not yet contain cut/fill volumes or an Australian Height Datum (AHD) finished floor level. Initialise a terrain & hydrology baseline to begin grading.`
           : undefined
       }
       initBaselineLabel="Initialise Australian Baseline"
-      onInitBaseline={handleInitBaseline}
+      onInitBaseline={hasFallbackCoordinates ? undefined : handleInitBaseline}
       layout="fullbleed"
       hideStandaloneBanner={true}
       className="overflow-y-auto min-[680px]:overflow-hidden"
@@ -4290,6 +4317,7 @@ export function CutSheetApp() {
           baselineSyntheticDem={baselineSyntheticDem}
           renderActive={renderActive}
           isStandalone={status === 'standalone'}
+          hasFallbackCoordinates={hasFallbackCoordinates}
           sendPatch={sendPatch}
           notify={notify}
           openApp={openApp}
