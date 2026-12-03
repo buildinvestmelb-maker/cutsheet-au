@@ -235,8 +235,26 @@ describe('CutSheet.lab useOsBridge (DA-12 cross-origin 1.x handshake & DA-11 gua
       expect(harness.getState().project?.projectId).toBe('da-site-bayside-vic');
       expect(harness.getState().project?.location.mgaZone).toBe(55);
       expect(harness.getState().project?.location.mgaEpsg).toBe('EPSG:7855');
+      expect(harness.getState().hasFallbackCoordinates).toBe(true);
 
-      // Live OS_PROJECT_SYNC from apex desktop origin updates project and locks targetOrigin to apex
+      // State-capital fallback positions the map ONLY: CutSheet.lab must NEVER send a PROJECT_PATCH
+      // (terrain or anything else) computed from fallback coordinates.
+      postMessage.mockClear();
+      act(() => {
+        const sentTerrain = harness.getState().sendPatch({
+          earthworks: { cutVolumeM3: 1200, fillVolumeM3: 900, finishedFloorLevelAHD: 18.5 },
+        });
+        expect(sentTerrain).toBe(false);
+        const sentOther = harness.getState().sendPatch({
+          massing: { lotYield: 24 },
+        });
+        expect(sentOther).toBe(false);
+      });
+      expect(postMessage).not.toHaveBeenCalled();
+      expect(harness.getState().project?.earthworks).toBeUndefined();
+      expect(harness.getState().errorMessage).toContain('Set the site location first');
+
+      // Live OS_PROJECT_SYNC from apex desktop origin with real coordinates unlocks syncing
       act(() => {
         window.dispatchEvent(
           new MessageEvent('message', {
@@ -255,6 +273,8 @@ describe('CutSheet.lab useOsBridge (DA-12 cross-origin 1.x handshake & DA-11 gua
 
       expect(harness.getState().project?.projectId).toBe('da-site-brisbane-qld');
       expect(harness.getState().project?.location.state).toBe('QLD');
+      expect(harness.getState().hasFallbackCoordinates).toBe(false);
+      expect(harness.getState().errorMessage).toBeNull();
 
       // Outbound PROJECT_PATCH, NOTIFY, OPEN_APP, and throttled APP_FOCUS target exact verified desktop origin
       postMessage.mockClear();

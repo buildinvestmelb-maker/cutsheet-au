@@ -43,6 +43,8 @@ export interface UseOsBridgeResult {
   renderActive: boolean;
   lastSyncSource: string | null;
   isEmbedded: boolean;
+  /** True when the active project omitted lat/lng and uses state-capital coordinates solely to position the map. */
+  hasFallbackCoordinates: boolean;
   sendPatch: (patch: DeepPartial<SiteProject>) => boolean;
   notify: (title: string, message?: string, level?: ToastLevel) => void;
   openApp: (targetAppId: AppId, payload?: Record<string, unknown>) => void;
@@ -139,16 +141,21 @@ function hasForbiddenKeys(
   return false;
 }
 
+export interface NormalizedIncomingSiteProject {
+  project: SiteProject;
+  /** True when location.lat/lng were omitted and capital fallback coordinates were applied solely to position the map. */
+  hasFallbackCoordinates: boolean;
+}
+
 /**
- * Validates and normalises an incoming 1.x SiteProject payload from devaware-os.
- * Rejects prototype pollution, missing identity/state, non-plain geometry, or
- * invalid numeric coordinates. When a desktop project omits coordinates or MGA2020
- * metadata (such as the default Bayside preset), falls back deterministically to
- * the state's capital coordinates and MGA2020 zone.
+ * Validates and normalises an incoming 1.x SiteProject payload from devaware-os,
+ * returning both the normalised project and whether state-capital fallback coordinates
+ * were used. Fallback coordinates are strictly for positioning the map — CutSheet.lab
+ * never sends a PROJECT_PATCH computed from fallback coordinates.
  */
-export function normalizeIncomingSiteProject(
+export function normalizeIncomingSiteProjectWithMeta(
   value: unknown,
-): SiteProject | null {
+): NormalizedIncomingSiteProject | null {
   if (!isPlainObject(value) || hasForbiddenKeys(value)) {
     return null;
   }
@@ -187,6 +194,7 @@ export function normalizeIncomingSiteProject(
 
   let lat: number;
   let lng: number;
+  let hasFallbackCoordinates = false;
   if (hasLat && hasLng) {
     if (
       typeof loc.lat !== 'number' ||
@@ -206,6 +214,7 @@ export function normalizeIncomingSiteProject(
     const fallback = STATE_CAPITAL_COORDS[state];
     lat = fallback.lat;
     lng = fallback.lng;
+    hasFallbackCoordinates = true;
   }
 
   const computedMga = getMga2020FromLng(lng);
@@ -266,7 +275,13 @@ export function normalizeIncomingSiteProject(
     cloned.geometry = {};
   }
 
-  return cloned;
+  return { project: cloned, hasFallbackCoordinates };
+}
+
+export function normalizeIncomingSiteProject(
+  value: unknown,
+): SiteProject | null {
+  return normalizeIncomingSiteProjectWithMeta(value)?.project ?? null;
 }
 
 function cloneSiteProject(project: SiteProject): SiteProject {
@@ -330,6 +345,8 @@ export function useOsBridge(
   const [lastSyncSource, setLastSyncSource] = useState<string | null>(() =>
     detectIsEmbedded() ? null : 'standalone',
   );
+  const [hasFallbackCoordinates, setHasFallbackCoordinates] =
+    useState<boolean>(false);
 
   const [handshakeAttempt, setHandshakeAttempt] = useState<number>(0);
 
@@ -337,6 +354,7 @@ export function useOsBridge(
   const hostOriginRef = useRef<string | null>(null);
   const readySentRef = useRef<boolean>(false);
   const lastFocusSentAtRef = useRef<number>(0);
+  const hasFallbackCoordinatesRef = useRef<boolean>(false);
 
   const clearHandshakeTimer = useCallback(() => {
     if (timeoutRef.current !== null && typeof window !== 'undefined') {
@@ -439,7 +457,7 @@ export function useOsBridge(
             });
             readySentRef.current = replyResult.ok;
           }
-          const normalized = normalizeIncomingSiteProject(msg.project);
+          const normalized = normalizeIncomingSiteProjectWithMeta(msg.project);
           if (!normalized) {
             setStatus('error');
             setErrorMessage(
@@ -447,7 +465,9 @@ export function useOsBridge(
             );
             return;
           }
-          setProject(normalized);
+          hasFallbackCoordinatesRef.current = normalized.hasFallbackCoordinates;
+          setHasFallbackCoordinates(normalized.hasFallbackCoordinates);
+          setProject(normalized.project);
           setRenderActive(msg.active !== false);
           setLastSyncSource('OS_INIT');
           setErrorMessage(null);
@@ -457,7 +477,7 @@ export function useOsBridge(
 
         case 'OS_PROJECT_SYNC': {
           clearHandshakeTimer();
-          const normalized = normalizeIncomingSiteProject(msg.project);
+          const normalized = normalizeIncomingSiteProjectWithMeta(msg.project);
           if (!normalized) {
             setStatus('error');
             setErrorMessage(
@@ -470,7 +490,9 @@ export function useOsBridge(
             msg.sourceAppId.trim().length > 0
               ? msg.sourceAppId.trim()
               : 'OS_PROJECT_SYNC';
-          setProject(normalized);
+          hasFallbackCoordinatesRef.current = normalized.hasFallbackCoordinates;
+          setHasFallbackCoordinates(normalized.hasFallbackCoordinates);
+          setProject(normalized.project);
           setLastSyncSource(source);
           setErrorMessage(null);
           setStatus('ready');
@@ -561,6 +583,14 @@ export function useOsBridge(
         return false;
       }
 
+      // Never emit PROJECT_PATCH (terrain or anything else) computed from state-capital fallback coordinates.
+      if (hasFallbackCoordinatesRef.current) {
+        setErrorMessage(
+          'Set the site location first before syncing changes to the project.',
+        );
+        return false;
+      }
+
       setProject((prev) => (prev ? mergeSiteProject(prev, patch) : prev));
 
       if (!isEmbedded) {
@@ -635,6 +665,8 @@ export function useOsBridge(
     clearHandshakeTimer();
 
     if (!isEmbedded) {
+      hasFallbackCoordinatesRef.current = false;
+      setHasFallbackCoordinates(false);
       setProject((prev) => prev ?? cloneSiteProject(DEFAULT_PROJECT));
       setStatus('standalone');
       setErrorMessage(null);
@@ -650,7 +682,7 @@ export function useOsBridge(
 
   const applyLocalProject = useCallback(
     (nextProject: SiteProject) => {
-      const normalized = normalizeIncomingSiteProject(nextProject);
+      const normalized = normalizeIncomingSiteProjectWithMeta(nextProject);
       if (!normalized) {
         setErrorMessage(
           'Cannot apply malformed or unsafe SiteProject locally.',
@@ -659,7 +691,9 @@ export function useOsBridge(
       }
 
       clearHandshakeTimer();
-      setProject(normalized);
+      hasFallbackCoordinatesRef.current = normalized.hasFallbackCoordinates;
+      setHasFallbackCoordinates(normalized.hasFallbackCoordinates);
+      setProject(normalized.project);
       setLastSyncSource('local');
       setErrorMessage(null);
       setStatus((prev) =>
@@ -681,6 +715,7 @@ export function useOsBridge(
       renderActive: directBridge.renderActive,
       lastSyncSource: directBridge.lastSyncSource,
       isEmbedded: true,
+      hasFallbackCoordinates: false,
       sendPatch: directBridge.sendPatch,
       notify: directBridge.notify,
       openApp: directBridge.openApp,
@@ -696,6 +731,7 @@ export function useOsBridge(
     renderActive,
     lastSyncSource,
     isEmbedded,
+    hasFallbackCoordinates,
     sendPatch,
     notify,
     openApp,
