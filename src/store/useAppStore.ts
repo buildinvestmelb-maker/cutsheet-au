@@ -103,10 +103,24 @@ export interface OsSiteMeta {
   projectId?: string;
   name?: string;
   state?: string;
-  address?: string;
-  lga?: string;
+  address?: string | null;
+  lga?: string | null;
+  coordinates?: { lat: number; lng: number } | null;
+  lotPlan?: string | null;
+  grossAreaSqm?: number | null;
+  netAreaSqm?: number | null;
+  bal?: string | null;
+  revision?: number | null;
   hasFallbackCoordinates?: boolean;
   bridgeStatus?: 'loading' | 'ready' | 'timeout' | 'standalone' | 'error';
+}
+
+export interface LastSearchHint {
+  address: string;
+  lga: string | null;
+  stateCode: AustralianStateCode | null;
+  lat: number;
+  lng: number;
 }
 
 interface AppState {
@@ -127,6 +141,7 @@ interface AppState {
   demRevision: number;
   isEmbeddedOS: boolean;
   osSiteMeta: OsSiteMeta | null;
+  lastSearchHint: LastSearchHint | null;
   flyTo: FlyToTarget | null;
   toast: ToastMessage | null;
 
@@ -227,6 +242,7 @@ interface AppState {
   setPreferredSurveyMgaEpsg: (epsg: number) => void;
   setIsEmbeddedOS: (embedded: boolean) => void;
   setOsSiteMeta: (meta: OsSiteMeta | null) => void;
+  setLastSearchHint: (hint: LastSearchHint | null) => void;
   requestFlyTo: (target: Omit<FlyToTarget, 'nonce'>) => void;
   showToast: (text: string, tone?: 'info' | 'success' | 'error') => void;
   clearError: () => void;
@@ -517,6 +533,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   demRevision: 0,
   isEmbeddedOS: false,
   osSiteMeta: null,
+  lastSearchHint: null,
   flyTo: null,
   toast: null,
 
@@ -641,6 +658,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
   setIsEmbeddedOS: (isEmbeddedOS) => set({ isEmbeddedOS }),
   setOsSiteMeta: (osSiteMeta) => set({ osSiteMeta }),
+  setLastSearchHint: (lastSearchHint) => set({ lastSearchHint }),
   requestFlyTo: (target) => set({ flyTo: { ...target, nonce: Date.now() + Math.random() } }),
   showToast: (text, tone = 'info') =>
     set({ toast: { text, tone, nonce: Date.now() + Math.random() } }),

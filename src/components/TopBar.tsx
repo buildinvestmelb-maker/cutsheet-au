@@ -47,6 +47,7 @@ export function TopBar() {
   const setMap3DEnabled = useAppStore((s) => s.setMap3DEnabled);
   const copyShareLink = useAppStore((s) => s.copyShareLink);
   const requestFlyTo = useAppStore((s) => s.requestFlyTo);
+  const setLastSearchHint = useAppStore((s) => s.setLastSearchHint);
   const showToast = useAppStore((s) => s.showToast);
 
   const [query, setQuery] = useState('');
@@ -76,6 +77,19 @@ export function TopBar() {
       requestFlyTo({ center: [hit.lng, hit.lat], zoom: hit.zoom });
     }
     const label = hit.stateCode ? `${hit.primary}, ${hit.stateCode}` : hit.primary;
+    const fullAddress =
+      hit.kind !== 'coords'
+        ? [hit.primary, hit.secondary].filter(Boolean).join(', ')
+        : '';
+    if (fullAddress) {
+      setLastSearchHint({
+        address: fullAddress,
+        lga: hit.lga ?? null,
+        stateCode: (hit.stateCode as 'NSW' | 'VIC' | 'QLD' | 'WA' | 'SA' | 'TAS' | 'ACT' | 'NT' | null) ?? null,
+        lat: hit.lat,
+        lng: hit.lng,
+      });
+    }
     setQuery(label);
     setSearchOpen(false);
     setResults([]);

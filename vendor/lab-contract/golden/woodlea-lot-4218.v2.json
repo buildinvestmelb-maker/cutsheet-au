@@ -1,0 +1,216 @@
+{
+  "identity": {
+    "id": "da-site-woodlea-vic",
+    "name": "Woodlea Pavilion Residence — Lot 4218",
+    "owner": null,
+    "revision": 1,
+    "schemaVersion": 2,
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z"
+  },
+  "site": {
+    "address": "Lot 4218, Woodlea Estate, Aintree VIC 3336",
+    "lga": "City of Melton",
+    "state": "VIC",
+    "coordinates": {
+      "lat": -37.717,
+      "lng": 144.664
+    },
+    "mgaZone": 55,
+    "lotPlan": "LOT4218\\PS842119",
+    "grossAreaSqm": 448,
+    "netAreaSqm": null
+  },
+  "environment": {
+    "bal": "BAL-LOW",
+    "floodOverlay": null,
+    "windRegion": null,
+    "climateZone": null,
+    "solarHours": null
+  },
+  "terrain": {
+    "cutM3": null,
+    "fillM3": null,
+    "netBalanceM3": null,
+    "fflAhdM": null
+  },
+  "design": {
+    "yield": 1,
+    "gfaSqm": 241.4,
+    "nsaSqm": 212.4,
+    "siteCoveragePct": 55.5,
+    "heightM": 4.94,
+    "storeys": 1,
+    "carBays": 2,
+    "chosenOption": "pavilion-4bed"
+  },
+  "feasibility": {
+    "grvAud": null,
+    "tdcAud": null,
+    "buildCostPerSqmAud": null,
+    "rlvAud": null,
+    "marginPct": null
+  },
+  "documents": {
+    "items": []
+  },
+  "learning": {
+    "completedSkills": []
+  },
+  "provenance": {
+    "identity.id": {
+      "actorKind": "app",
+      "actorId": "lab-os",
+      "at": "2026-12-01T00:00:00.000Z",
+      "source": "development-awareness-website src/js/computer.js SITE_PRESETS[1] id",
+      "confidence": "verified"
+    },
+    "identity.name": {
+      "actorKind": "app",
+      "actorId": "homelab-au",
+      "at": "2026-12-01T00:00:00.000Z",
+      "source": "homelab-au src/components/pascal/HomeLabPascalStudio.tsx projectName default",
+      "confidence": "verified"
+    },
+    "identity.revision": {
+      "actorKind": "app",
+      "actorId": "lab-os",
+      "at": "2026-12-01T00:00:00.000Z",
+      "source": "lab-contract golden fixture initial revision",
+      "confidence": "verified"
+    },
+    "identity.schemaVersion": {
+      "actorKind": "app",
+      "actorId": "lab-os",
+      "at": "2026-12-01T00:00:00.000Z",
+      "source": "lab-contract Schema v2",
+      "confidence": "verified"
+    },
+    "identity.createdAt": {
+      "actorKind": "app",
+      "actorId": "lab-os",
+      "at": "2026-12-01T00:00:00.000Z",
+      "source": "lab-contract deterministic golden fixture timestamp",
+      "confidence": "verified"
+    },
+    "identity.updatedAt": {
+      "actorKind": "app",
+      "actorId": "lab-os",
+      "at": "2026-12-01T00:00:00.000Z",
+      "source": "lab-contract deterministic golden fixture timestamp",
+      "confidence": "verified"
+    },
+    "site.address": {
+      "actorKind": "app",
+      "actorId": "homelab-au",
+      "at": "2026-12-01T00:00:00.000Z",
+      "source": "homelab-au src/components/pascal/HomeLabPascalStudio.tsx DEFAULT_LOT.address",
+      "confidence": "verified"
+    },
+    "site.lga": {
+      "actorKind": "app",
+      "actorId": "homelab-au",
+      "at": "2026-12-01T00:00:00.000Z",
+      "source": "homelab-au src/data/tradingEstates.ts vic-woodlea.lga",
+      "confidence": "verified"
+    },
+    "site.state": {
+      "actorKind": "app",
+      "actorId": "homelab-au",
+      "at": "2026-12-01T00:00:00.000Z",
+      "source": "homelab-au src/components/pascal/HomeLabPascalStudio.tsx DEFAULT_LOT.state",
+      "confidence": "verified"
+    },
+    "site.coordinates": {
+      "actorKind": "app",
+      "actorId": "homelab-au",
+      "at": "2026-12-01T00:00:00.000Z",
+      "source": "homelab-au src/data/tradingEstates.ts vic-woodlea (lat, lng)",
+      "confidence": "verified"
+    },
+    "site.mgaZone": {
+      "actorKind": "app",
+      "actorId": "homelab-au",
+      "at": "2026-12-01T00:00:00.000Z",
+      "source": "Derived via getMga2020FromLng(144.664) from homelab-au vic-woodlea.lng",
+      "confidence": "verified"
+    },
+    "site.lotPlan": {
+      "actorKind": "app",
+      "actorId": "homelab-au",
+      "at": "2026-12-01T00:00:00.000Z",
+      "source": "homelab-au src/components/pascal/HomeLabPascalStudio.tsx DEFAULT_LOT.parcelId",
+      "confidence": "verified"
+    },
+    "site.grossAreaSqm": {
+      "actorKind": "app",
+      "actorId": "homelab-au",
+      "at": "2026-12-01T00:00:00.000Z",
+      "source": "homelab-au DEFAULT_LOT 14.0 m x 32.0 m (evaluateDualGateCompliance report.lotAreaSqm)",
+      "confidence": "verified"
+    },
+    "environment.bal": {
+      "actorKind": "app",
+      "actorId": "homelab-au",
+      "at": "2026-12-01T00:00:00.000Z",
+      "source": "homelab-au src/components/pascal/HomeLabPascalStudio.tsx DEFAULT_LOT.balRating",
+      "confidence": "verified"
+    },
+    "design.yield": {
+      "actorKind": "app",
+      "actorId": "homelab-au",
+      "at": "2026-12-01T00:00:00.000Z",
+      "source": "homelab-au src/engines/cad/architecturalPresets.ts pavilion-4bed.dwellingCount",
+      "confidence": "verified"
+    },
+    "design.gfaSqm": {
+      "actorKind": "app",
+      "actorId": "homelab-au",
+      "at": "2026-12-01T00:00:00.000Z",
+      "source": "homelab-au computeSceneMetrics(DEFAULT_LOT, pavilion-4bed) totalGfaSqm",
+      "confidence": "verified"
+    },
+    "design.nsaSqm": {
+      "actorKind": "app",
+      "actorId": "homelab-au",
+      "at": "2026-12-01T00:00:00.000Z",
+      "source": "homelab-au src/bridge/useOSBridge.ts netSaleableAreaSqm (totalGfaSqm * 0.88)",
+      "confidence": "high"
+    },
+    "design.siteCoveragePct": {
+      "actorKind": "app",
+      "actorId": "homelab-au",
+      "at": "2026-12-01T00:00:00.000Z",
+      "source": "homelab-au evaluateDualGateCompliance(DEFAULT_LOT, vic-woodlea, pavilion-4bed) siteCoveragePct",
+      "confidence": "verified"
+    },
+    "design.heightM": {
+      "actorKind": "app",
+      "actorId": "homelab-au",
+      "at": "2026-12-01T00:00:00.000Z",
+      "source": "homelab-au evaluateDualGateCompliance(DEFAULT_LOT, vic-woodlea, pavilion-4bed) estimatedHeightM",
+      "confidence": "verified"
+    },
+    "design.storeys": {
+      "actorKind": "app",
+      "actorId": "homelab-au",
+      "at": "2026-12-01T00:00:00.000Z",
+      "source": "homelab-au createInitialDesignForEstate(vic-woodlea, DEFAULT_LOT) storeys",
+      "confidence": "verified"
+    },
+    "design.carBays": {
+      "actorKind": "app",
+      "actorId": "homelab-au",
+      "at": "2026-12-01T00:00:00.000Z",
+      "source": "homelab-au createInitialDesignForEstate carSpaces (2) and pavilion-4bed Double Garage",
+      "confidence": "verified"
+    },
+    "design.chosenOption": {
+      "actorKind": "app",
+      "actorId": "homelab-au",
+      "at": "2026-12-01T00:00:00.000Z",
+      "source": "homelab-au src/components/pascal/HomeLabPascalStudio.tsx initial typology preset",
+      "confidence": "verified"
+    }
+  }
+}

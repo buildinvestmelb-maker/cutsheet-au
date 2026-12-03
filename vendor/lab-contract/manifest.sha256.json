@@ -1,0 +1,31 @@
+{
+  "packageName": "@development-awareness/lab-contract",
+  "packageVersion": "2.0.0",
+  "schemaVersion": 2,
+  "protocolMajor": 2,
+  "algorithm": "sha256",
+  "bundleSha256": "85f0d97aadaaf940e4df816254345c736f03b10ff4609bba18c10393c5043680",
+  "files": {
+    "golden/bayside-midrise.v2.json": "de4226bf8c5c7ef73f19fa41ac021a8314f774b451edebfd882ac14abb587ab6",
+    "golden/woodlea-lot-4218.v2.json": "0e7d1dcfbec8199649e23843ba457034b226aa2befdd33d91652ce9d5cc05b34",
+    "package.json": "4487239a4d59c4d1be321d5d40d786996eb3c0079d2375f9ded747d472d20169",
+    "README.md": "fb37f704941a35f3df67e2a983f3bd8e3aad693011d3ce2605bf815a8cdd8058",
+    "scripts/verify-manifest.mjs": "35cc2aaa5d6d7eb823466a0044a76039e49a33edf159f64c10d770d195515a97",
+    "src/compat.js": "45c0d176a8822fc762c5d6aeb806afc61618042dd1144fae2e1aa3d53bbe3eea",
+    "src/constants.js": "f46d46c26dee065cf102a9b0d782bf583f726bd556dad02a76240d94edf0f4df",
+    "src/geo.js": "7fbfaccefd399bf1e5ace4bba258242d6273dfacf0dece635dec9c0f6f0afcd8",
+    "src/golden.js": "e4aad557d087108a966da64701e810a02509cafb5a87c54e7aa00968a165b790",
+    "src/index.js": "f8147dce0e1ef93b6835b2954d46985902fda8da96f8e7833289609604497b2f",
+    "src/messages.js": "4e95d4ee1dc2597479fd0f8eb61b89d44363c8b8a6807f1fd3088a62ea6a4915",
+    "src/ownership.js": "646b443fd63b3957c52f94d831961455441aa071db6b9ce79059d6f6c64959d1",
+    "src/schema.js": "19bfa62b37106e250f38d896018dd200bae558befcbf7867b761f4bf48fda9d7",
+    "types/compat.d.ts": "367d1cc6da7210c3145b6680726f048195afcd172fff6dc9673837400c63b3df",
+    "types/constants.d.ts": "d6f6d09bfc37f7f9a6269c24e6662f4161d92a638abbe0d4cd8ca6d29daa1ac9",
+    "types/geo.d.ts": "aa8a29b4fb371bfa83e2b1d382b2a08ec940269b7bce46a416e3ff9f4050cc12",
+    "types/golden.d.ts": "6089c467c248882db0fd525522d5f058662bf45756c8d7d7eb73462063671786",
+    "types/index.d.ts": "6fe5a5843f92495cf7faad835c1e26d95098b5140c8c7f1800e0cfd546dbbd4a",
+    "types/messages.d.ts": "bce490fc9a8de40da58ee47816d6c2aef0c755b94949cfc8066aedd20fdbc044",
+    "types/ownership.d.ts": "cca183290f77eccf02f1b48d7d3f0c49a6ac079c420fcf973bf958fc2fff398d",
+    "types/schema.d.ts": "47413ca9f2828a7d4877cd8b0cc1b1026c82fcae5a51c90ff8be40031809f24e"
+  }
+}
