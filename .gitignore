@@ -12,8 +12,12 @@ dist
 dist-ssr
 *.local
 .vercel
+.env
+.env.*
+!.env.example
 playwright-report
 test-results
+e2e/artifacts
 
 # Editor directories and files
 .vscode/*

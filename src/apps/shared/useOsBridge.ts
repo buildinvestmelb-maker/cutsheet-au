@@ -19,6 +19,7 @@ import {
   getMga2020FromLng,
   isForbiddenObjectKey,
   mergeSiteProject,
+  type AppId,
   type AustralianState,
   type ChildToHostMessage,
   type DeepPartial,
@@ -26,8 +27,7 @@ import {
   type SiteProject,
   type ToastLevel,
 } from '../../bridge/types';
-import { DEFAULT_PROJECT } from '../../data/starterDeals';
-import type { AppId } from '../../registry/apps';
+import { DEFAULT_PROJECT } from '../../bridge/defaultProject';
 
 export type BridgeConnectionStatus =
   | 'loading'

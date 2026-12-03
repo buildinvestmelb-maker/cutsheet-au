@@ -1,0 +1,18 @@
+{
+  "name": "Map Lab. DA — 3D Site & Earthworks Studio",
+  "short_name": "Map Lab. DA",
+  "description": "Browser-first Australian site topography, hydrology, geotech strata, multi-pad earthworks, GPU 3D modeling, and field GPS cut/fill stakeout.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0c1016",
+  "theme_color": "#11161f",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -3,26 +3,28 @@
   "private": true,
   "version": "3.0.0",
   "type": "module",
-  "description": "Map Lab. DA — Commercial 8-State Australian Parcel Mapping, Civil Terrain, Hydrology & Residual Land Value Intelligence Platform.",
+  "description": "Map Lab. DA — 3D Site Topography, Hydrology & Earthworks Studio for Australia.",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
     "typecheck": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.node.json --noEmit",
     "lint": "oxlint",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run && tsx tests/verify_site_studio_engines.ts && tsx tests/verify_cesium_extractions.ts"
   },
   "dependencies": {
-    "@turf/turf": "^7.4.0",
+    "@react-three/drei": "^10.7.9",
+    "@react-three/fiber": "^9.8.2",
     "geotiff": "^3.0.5",
     "jspdf": "^4.2.1",
-    "jspdf-autotable": "^5.0.9",
     "lucide-react": "^1.78.0",
     "maplibre-gl": "^6.19.0",
+    "polygon-clipping": "^0.15.7",
     "proj4": "^2.23.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "three": "^0.187.0"
+    "three": "^0.187.0",
+    "zustand": "^5.1.0"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
@@ -36,6 +38,7 @@
     "jsdom": "^31.0.1",
     "oxlint": "^1.90.0",
     "tailwindcss": "^4.3.5",
+    "tsx": "^4.21.0",
     "typescript": "~7.0.2",
     "vite": "^8.3.6",
     "vitest": "^5.1.1"

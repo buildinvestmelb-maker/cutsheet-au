@@ -1,0 +1,24 @@
+{
+  "id": "cutsheet-au",
+  "name": "Map Lab. DA",
+  "shortName": "Map Lab. DA",
+  "description": "Metric terrain, overland drainage, and bulk cut-and-fill earthworks screening for Australian land development powered by Google GEM-15.",
+  "version": "3.0.0",
+  "icon": "/favicon.svg",
+  "category": "geospatial-engineering",
+  "defaultWindow": {
+    "width": 1180,
+    "height": 760,
+    "minWidth": 900,
+    "minHeight": 580,
+    "resizable": true
+  },
+  "capabilities": [
+    "postMessage-bridge",
+    "geo-site-input",
+    "feasibility-export",
+    "local-geotiff"
+  ],
+  "attribution": "Elevation data produced by Google (GEM-15, CC-BY 4.0)",
+  "repoUrl": "https://github.com/buildinvestmelb-maker/cutsheet-au"
+}
